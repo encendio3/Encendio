@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
-import { db } from '../firebase';
+import { db } from '../config/firebase';
 import { doc, setDoc } from 'firebase/firestore';
 import { Check, Mail, Lock, User, Phone, AlertCircle } from 'lucide-react';
 

@@ -1,270 +1,121 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { auth } from '../config/firebase';
+import React, { useState, useEffect } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import { db } from '../config/firebase';
+import { doc, getDoc } from 'firebase/firestore';
+import MapComponent from '../components/MapComponent';
+import { Target, ListChecks, ArrowRight, Star } from 'lucide-react';
 
-export default function Home() {
-  const mapRef = useRef(null);
-  const navigate = useNavigate();
-  const videoRef = useRef(null);
-  
-  const [liveCount, setLiveCount] = useState(0);
-  const [filtroActual, setFiltroActual] = useState('bar');
-  const [isMuted, setIsMuted] = useState(true);
-  
-  // === NUEVO ESTADO PARA EL USUARIO ===
-  const [user, setUser] = useState(null);
-
-  const googleMap = useRef(null);
-  const placesService = useRef(null);
-  const infoWindow = useRef(null);
-  const markers = useRef([]);
+const Home = () => {
+  const { currentUser, logout, loading } = useAuth();
+  const [userProfile, setUserProfile] = useState(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    // === ESCUCHAR SI EL USUARIO ESTÁ LOGUEADO ===
-    const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-    });
-
-    const videoObserver = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          videoRef.current?.play().catch(() => {});
-        } else {
-          videoRef.current?.pause();
-          setIsMuted(true);
-        }
-      });
-    }, { threshold: 0.3 });
-
-    if (videoRef.current) videoObserver.observe(videoRef.current);
-
-    const darkStyle = [
-      {elementType: "geometry", stylers: [{color: "#242f3e"}]},
-      {elementType: "labels.text.stroke", stylers: [{color: "#242f3e"}]},
-      {elementType: "labels.text.fill", stylers: [{color: "#746855"}]},
-      {featureType: "water", elementType: "geometry", stylers: [{color: "#17263c"}]},
-      {featureType: "road", elementType: "geometry", stylers: [{color: "#38414e"}]}
-    ];
-
-    const initMapDefault = () => {
-      const center = { lat: 18.4450, lng: -66.0650 };
-      googleMap.current = new window.google.maps.Map(mapRef.current, {
-        zoom: 12, center, styles: darkStyle, disableDefaultUI: true, zoomControl: true
-      });
-      infoWindow.current = new window.google.maps.InfoWindow();
-      placesService.current = new window.google.maps.places.PlacesService(googleMap.current);
-      buscarLugares(center.lat, center.lng, 'bar');
-    };
-
-    const checkGoogle = setInterval(() => {
-      if (window.google) {
-        clearInterval(checkGoogle);
-        if (navigator.geolocation) {
-          navigator.geolocation.getCurrentPosition(pos => {
-            const lat = pos.coords.latitude;
-            const lng = pos.coords.longitude;
-            googleMap.current = new window.google.maps.Map(mapRef.current, {
-              zoom: 13, center: {lat, lng}, styles: darkStyle, disableDefaultUI: true, zoomControl: true
-            });
-            infoWindow.current = new window.google.maps.InfoWindow();
-            placesService.current = new window.google.maps.places.PlacesService(googleMap.current);
-            buscarLugares(lat, lng, 'bar');
-          }, () => initMapDefault());
-        } else {
-          initMapDefault();
+    const fetchUserProfile = async () => {
+      if (currentUser?.uid) {
+        try {
+          const docRef = doc(db, 'users', currentUser.uid);
+          const docSnap = await getDoc(docRef);
+          
+          if (docSnap.exists()) {
+            setUserProfile(docSnap.data());
+          } else {
+            setUserProfile({ status: 'incomplete' });
+          }
+        } catch (err) {
+          console.error("Error cargando perfil:", err);
+          setError("Error de permisos en Firestore. Revisa las reglas.");
         }
       }
-    }, 500);
-
-    return () => {
-      videoObserver.disconnect();
-      clearInterval(checkGoogle);
-      unsubscribeAuth(); // Limpiamos el listener
     };
-  }, []);
+    fetchUserProfile();
+  }, [currentUser]);
 
-  const buscarLugares = (lat, lng, filtro) => {
-    if (!placesService.current) return;
-    const latLng = new window.google.maps.LatLng(lat, lng);
-    let req = { location: latLng, radius: '5000', openNow: true };
-    if (filtro === 'chinchorro') { req.keyword = 'chinchorro'; } else { req.type = filtro; }
-    placesService.current.nearbySearch(req, (results, status) => {
-      limpiarMarcadores();
-      if (status === window.google.maps.places.PlacesServiceStatus.OK && results) {
-        setLiveCount(results.length);
-        results.forEach(crearMarcador);
-      } else { setLiveCount(0); }
-    });
-  };
+  // Pantalla de carga mientras verificamos la autenticación
+  if (loading) {
+    return <div className="min-h-screen flex items-center justify-center bg-gray-50 text-gray-900 font-bold">Cargando Encendi'o...</div>;
+  }
 
-  const crearMarcador = (place) => {
-    if (!place.geometry || !place.geometry.location) return;
-    const marker = new window.google.maps.Marker({
-      map: googleMap.current, position: place.geometry.location, title: place.name,
-      icon: { path: window.google.maps.SymbolPath.CIRCLE, fillColor: "#F5C842", fillOpacity: 0.8, strokeColor: "#ff7b00", strokeWeight: 2, scale: 8 }
-    });
-    window.google.maps.event.addListener(marker, "click", () => {
-      infoWindow.current.setContent(`<div style="color:#000;font-weight:bold;padding:5px;font-family:DM Sans,sans-serif;">${place.name}</div>`);
-      infoWindow.current.open(googleMap.current, marker);
-    });
-    markers.current.push(marker);
-  };
-
-  const limpiarMarcadores = () => { markers.current.forEach(m => m.setMap(null)); markers.current = []; };
-
-  const cambiarZona = (e) => {
-    if (!googleMap.current) return;
-    const vals = e.target.value.split(',');
-    const lat = parseFloat(vals[0]), lng = parseFloat(vals[1]), zoom = parseInt(vals[2]);
-    googleMap.current.setCenter({ lat, lng }); googleMap.current.setZoom(zoom);
-    buscarLugares(lat, lng, filtroActual);
-  };
-
-  const cambiarFiltro = (f) => {
-    setFiltroActual(f);
-    if (googleMap.current) { const c = googleMap.current.getCenter(); buscarLugares(c.lat(), c.lng(), f); }
-  };
-
-  const toggleSound = () => {
-    if (videoRef.current) { videoRef.current.muted = !isMuted; setIsMuted(!isMuted); }
-  };
-
-  // === FUNCIÓN PARA CERRAR SESIÓN ===
-  const handleLogout = async () => {
-    await signOut(auth);
-  };
-
-  return (
-    <>
-      <nav>
-        <Link className="nav-logo" to="/">ENCENDI'O</Link>
-        <div className="nav-right">
-          <a className="nav-ig" href="https://instagram.com/encendi.o" target="_blank" rel="noreferrer">@encendi.o</a>
-          
-          {/* LÓGICA INTELIGENTE DEL BOTÓN */}
-          {user ? (
-            <button onClick={handleLogout} style={{ background: 'transparent', color: 'var(--soft)', border: '1px solid var(--border)', padding: '8px 18px', borderRadius: '4px', cursor: 'pointer', fontFamily: 'var(--font-body)', fontSize: '13px', transition: 'all 0.2s' }} onMouseOver={e => e.target.style.color = '#e24b4a'} onMouseOut={e => e.target.style.color = 'var(--soft)'}>
-              Salir
+  // --- ESCENARIO 1: USUARIO NO LOGUEADO ---
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 p-6">
+        <h1 className="text-4xl font-bold text-gray-950 mb-4">Encendi'o.</h1>
+        <p className="text-gray-600 mb-8 max-w-sm text-center">La plataforma número uno para startups en Puerto Rico.</p>
+        
+        <div className="bg-white p-8 rounded-3xl shadow-lg border border-gray-100 text-center max-w-md w-full">
+          <Star className="w-12 h-12 text-yellow-400 fill-yellow-400 mx-auto mb-6" />
+          <h2 className="text-2xl font-bold mb-4">Registra tu Startup</h2>
+          <p className="text-gray-600 mb-8">Antes de ver el mapa, necesitamos conocer tu visión para conectar con el ecosistema.</p>
+          <div className="flex gap-4">
+            <button onClick={() => window.location.href = '/auth'} className="flex-1 bg-yellow-400 text-gray-950 py-3 rounded-xl font-semibold hover:bg-yellow-500 transition">
+              Entrar / Crear Cuenta
             </button>
-          ) : (
-            <Link className="nav-auth" to="/auth">Entrar</Link>
-          )}
-
-        </div>
-      </nav>
-
-      <div className="hero">
-        <div className="hero-bg"></div><div class="hero-grid"></div>
-        <div className="hero-content">
-          <div className="hero-eyebrow">Puerto Rico · Experiencias curadas</div>
-          <h1 className="hero-h1">Encuentra<br /><span>tu gente</span></h1>
-          <p className="hero-sub">No es una fiesta. Es una experiencia diseñada para que conectes con personas nuevas.</p>
-          <button className="hero-cta" onClick={() => mapRef.current?.scrollIntoView({ behavior: 'smooth' })}>Ver qué está pasando</button>
-        </div>
-      </div>
-<div id="live-map-section" ref={mapRef}></div>
-{/* SECCIÓN DEL MAPA CON BLOQUEO */}
-<div 
-  id="live-map-section" 
-  ref={mapRef} 
-  style={{ position: 'relative', width: '100%', minHeight: '500px', marginTop: '20px' }}
->
-  {/* EL MAPA (Se ve borroso si no hay usuario) */}
-  <div style={{
-    width: '100%',
-    height: '100%',
-    filter: !user ? 'blur(12px) grayscale(50%)' : 'none',
-    pointerEvents: !user ? 'none' : 'auto',
-    transition: 'filter 0.5s ease'
-  }}>
-    <div id="google-map" style={{ height: '500px', width: '100%', borderRadius: '15px' }}></div>
-  </div>
-
-  {/* CUADRO DE "ENCENDER EL MAPA" (Solo aparece si no hay sesión) */}
-  {!user && (
-    <div style={{
-      position: 'absolute',
-      top: '50%',
-      left: '50%',
-      transform: 'translate(-50%, -50%)',
-      zIndex: 30,
-      width: '90%',
-      maxWidth: '400px',
-      textAlign: 'center',
-      backgroundColor: 'rgba(0, 0, 0, 0.9)', 
-      padding: '40px 20px',
-      borderRadius: '24px',
-      border: '2px solid #facc15', // Borde amarillo neón
-      boxShadow: '0 0 40px rgba(250, 204, 21, 0.4)', // Resplandor amarillo
-      backdropFilter: 'blur(10px)'
-    }}>
-      <h2 style={{ color: '#fff', fontSize: '28px', fontWeight: '900', marginBottom: '10px' }}>
-        ¿ESTÁ APAGAO? 🧊
-      </h2>
-      <p style={{ color: '#ccc', marginBottom: '30px', fontSize: '16px' }}>
-        El movimiento real de la isla está aquí. Únete para ver los puntos activos ahora mismo.
-      </p>
-      
-      <button 
-        onClick={() => navigate('/auth')}
-        style={{ 
-          width: '100%', 
-          padding: '20px', 
-          fontSize: '20px', 
-          backgroundColor: '#facc15', 
-          color: '#000', 
-          fontWeight: '900',
-          border: 'none',
-          borderRadius: '12px',
-          cursor: 'pointer',
-          textTransform: 'uppercase',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '10px'
-        }}
-      >
-        <span>¡VAMOS A ENCENDER EL MAPA!</span>
-        <span style={{ fontSize: '24px' }}>🔥</span>
-      </button>
-    </div>
-  )}
-</div>
-
-      <div className="vivelo-section">
-        <div className="vivelo-video-wrap">
-          <video ref={videoRef} muted loop playsInline autoPlay><source src="/Video.mp4" type="video/mp4" /></video>
-          <button className={`sound-btn ${isMuted ? 'muted' : ''}`} onClick={toggleSound}>{isMuted ? '🔇' : '🔊'}</button>
-          <div className="vivelo-overlay">
-            <div className="vivelo-eyebrow">Recap</div>
-            <div className="vivelo-title">Vívelo antes<br />de vivirlo</div>
-            <a className="vivelo-btn" href="https://instagram.com/encendi.o" target="_blank" rel="noreferrer"><span>📷</span> Ver más en @encendi.o</a>
           </div>
         </div>
       </div>
+    );
+  }
 
-      <div className="join-section">
-        <div className="join-eyebrow">Comunidad</div>
-        <h2 className="join-title">Encuentra<br /><span>tu gente</span></h2>
-        <p className="join-sub">Regístrate para encender el mapa, conectar con personas nuevas y ser el primero en enterarte de lo que viene.</p>
+  // --- ESCENARIO 2: LOGUEADO PERO BLOQUEADO (NO TIENE PERFIL O ESTÁ INCOMPLETO) ---
+  const isBlocked = !userProfile || userProfile.status === 'incomplete';
+
+  if (isBlocked) {
+    return (
+      <div className="relative min-h-screen bg-gray-50 flex flex-col">
         
-        {/* LÓGICA INTELIGENTE EN EL FOOTER */}
-        {!user && (
-          <>
-            <Link className="join-cta" to="/auth">Crear mi cuenta</Link>
-            <div className="join-note">Ya tienes cuenta? <Link to="/auth" style={{color: 'var(--soft)', textDecoration: 'underline'}}>Entra aquí</Link></div>
-          </>
-        )}
-      </div>
-
-      <footer>
-        <div className="footer-logo">ENCENDI'O</div>
-        <div className="footer-right">
-          <div className="footer-tagline">Más que música: momentos que se quedan.</div>
-          <a className="footer-ig" href="https://instagram.com/encendi.o" target="_blank" rel="noreferrer">@encendi.o</a>
+        {/* Mapa Detrás, inactivo */}
+        <div className="absolute inset-0 z-0 grayscale-[50%] opacity-40 pointer-events-none">
+          <MapComponent />
         </div>
-      </footer>
-    </>
+
+        {/* Header simple */}
+        <header className="relative z-20 bg-white/80 backdrop-blur-sm border-b border-gray-100 p-4 flex justify-between items-center">
+            <h1 className="text-xl font-bold text-gray-950 tracking-tighter">ENCENDI'O</h1>
+            <button onClick={logout} className="text-sm font-bold text-gray-500 hover:text-red-500">Cerrar Sesión</button>
+        </header>
+
+        {/* Overlay de bloqueo centrado */}
+        <main className="relative z-20 flex-1 flex items-center justify-center p-6">
+          <div className="bg-white/95 backdrop-blur-md p-10 rounded-3xl shadow-2xl border border-yellow-100 text-center max-w-xl w-full">
+            
+            <div className="w-20 h-20 bg-yellow-400 text-gray-950 rounded-full flex items-center justify-center mx-auto mb-8 shadow-inner">
+                <Target className="w-10 h-10" />
+            </div>
+
+            <h2 className="text-3xl font-black text-gray-950 mb-4 leading-tight tracking-tight">Estás a un paso del Mapa 🚀</h2>
+            <p className="text-lg text-gray-600 mb-10 leading-relaxed font-medium">Para desbloquear el acceso total a startups, inversores y talento, primero necesitamos que definas tu misión.</p>
+            
+            {error && <p className="text-red-500 mb-6 bg-red-50 p-3 rounded-xl text-sm font-bold">{error}</p>}
+
+            {/* BOTÓN ÚNICO Y CLARO */}
+            <button 
+              onClick={() => window.location.href = '/mision'} 
+              className="w-full bg-yellow-400 hover:bg-yellow-500 text-gray-950 py-4 px-6 rounded-2xl font-black tracking-widest text-sm flex items-center justify-center gap-3 transition-all transform hover:scale-[1.02] shadow-lg shadow-yellow-500/20"
+            >
+              <ListChecks className="w-5 h-5" />
+              CONTINUAR CON LA MISIÓN
+              <ArrowRight className="w-5 h-5" />
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // --- ESCENARIO 3: USUARIO COMPLETAMENTE DESBLOQUEADO (PASÓ EL MURO) ---
+  return (
+    <div className="relative min-h-screen bg-gray-50 flex flex-col">
+      <header className="z-10 bg-white border-b border-gray-100 p-4 flex justify-between items-center sticky top-0 shadow-sm">
+        <h1 className="text-xl font-bold text-gray-950 tracking-tighter">ENCENDI'O MAPA</h1>
+        <button onClick={logout} className="text-sm font-bold text-gray-500 hover:text-red-500">Cerrar Sesión</button>
+      </header>
+      
+      <main className="flex-1">
+        <MapComponent />
+      </main>
+    </div>
   );
-}
+};
+
+export default Home;
