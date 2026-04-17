@@ -1,19 +1,50 @@
-import React from 'react';
-import { MapPin } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
 
 const MapComponent = () => {
+  const mapRef = useRef(null);
+
+  useEffect(() => {
+    const initMap = () => {
+      if (window.google && mapRef.current) {
+        new window.google.maps.Map(mapRef.current, {
+          center: { lat: 18.2208, lng: -66.5901 }, // Centrado en Puerto Rico
+          zoom: 9,
+          backgroundColor: '#121212',
+          disableDefaultUI: true, // Quita los controles feos de Google para que se vea limpio
+          styles: [
+            { elementType: 'geometry', stylers: [{ color: '#242f3e' }] },
+            { elementType: 'labels.text.stroke', stylers: [{ color: '#242f3e' }] },
+            { elementType: 'labels.text.fill', stylers: [{ color: '#746855' }] },
+            {
+              featureType: 'water',
+              elementType: 'geometry',
+              stylers: [{ color: '#17263c' }]
+            }
+          ]
+        });
+      }
+    };
+
+    // Si Google Maps no ha cargado, inyectamos el script con TU llave
+    if (!window.google) {
+      const script = document.createElement('script');
+      // Usando la llave exacta de tu captura de Google Cloud
+      script.src = `https://maps.googleapis.com/maps/api/js?key=AIzaSyB4W3wuGrE9uSrcXpdgmMF_gcqABZCcKJs`;
+      script.async = true;
+      script.defer = true;
+      script.onload = initMap;
+      document.head.appendChild(script);
+    } else {
+      initMap();
+    }
+  }, []);
+
   return (
-    <div className="w-full h-full min-h-screen bg-[#121212] flex flex-col items-center justify-center border border-gray-800">
-      <div className="bg-yellow-500/10 p-6 rounded-full mb-4 animate-pulse">
-        <MapPin className="text-yellow-500 w-12 h-12" />
-      </div>
-      <h3 className="text-yellow-500 font-bold text-xl tracking-widest uppercase">
-        Mapa de Encendi'o
-      </h3>
-      <p className="text-gray-500 text-sm mt-2">
-        Cargando geolocalización...
-      </p>
-    </div>
+    <div 
+      ref={mapRef} 
+      style={{ width: '100%', height: '100vh', minHeight: '100%' }} 
+      className="bg-[#121212]"
+    />
   );
 };
 
