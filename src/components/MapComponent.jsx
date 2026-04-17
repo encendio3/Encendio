@@ -29,7 +29,7 @@ const MapComponent = () => {
     if (!window.google) {
       const script = document.createElement('script');
       // Usando la llave exacta de tu captura de Google Cloud
-      script.src = `https://maps.googleapis.com/maps/api/js?key=AIzaSyB4W3wuGrE9uSrcXpdgmMF_gcqABZCcKJs`;
+      script.src = `https://maps.googleapis.com/maps/api/js?key=${import.meta.env.VITE_GOOGLE_MAPS_API_KEY}`;
       script.async = true;
       script.defer = true;
       script.onload = initMap;
