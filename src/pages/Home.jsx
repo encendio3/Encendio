@@ -1,94 +1,61 @@
-import React, { useState, useEffect } from 'react';
-import { useAuth } from '../contexts/AuthContext';
-import { db } from '../config/firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import React from 'react';
+import { Link } from 'react-router-dom';
 import MapComponent from '../components/MapComponent';
-import { Target, ListChecks, ArrowRight, Star } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { Star } from 'lucide-react';
 
 const Home = () => {
-  const { currentUser, logout, loading } = useAuth();
-  const [userProfile, setUserProfile] = useState(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    const fetchUserProfile = async () => {
-      if (currentUser?.uid) {
-        try {
-          const docRef = doc(db, 'users', currentUser.uid);
-          const docSnap = await getDoc(docRef);
-          
-          if (docSnap.exists()) {
-            setUserProfile(docSnap.data());
-          } else {
-            setUserProfile({ status: 'incomplete' });
-          }
-        } catch (err) {
-          console.error("Error cargando perfil:", err);
-          setError("Error de permisos en Firestore.");
-        }
-      }
-    };
-    fetchUserProfile();
-  }, [currentUser]);
-
-  if (loading) {
-    return <div className="min-h-screen flex items-center justify-center bg-gray-50 text-gray-900 font-bold">Cargando Encendi'o...</div>;
-  }
-
-  if (!currentUser) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 p-6">
-        <h1 className="text-4xl font-bold text-gray-950 mb-4">Encendi'o.</h1>
-        <p className="text-gray-600 mb-8 max-w-sm text-center">La plataforma número uno para startups en Puerto Rico.</p>
-        
-        <div className="bg-white p-8 rounded-3xl shadow-lg border border-gray-100 text-center max-w-md w-full">
-          <Star className="w-12 h-12 text-yellow-400 fill-yellow-400 mx-auto mb-6" />
-          <h2 className="text-2xl font-bold mb-4">Registra tu Startup</h2>
-          <p className="text-gray-600 mb-8">Antes de ver el mapa, necesitamos conocer tu visión para conectar con el ecosistema.</p>
-          <button onClick={() => window.location.href = '/auth'} className="w-full bg-yellow-400 text-gray-950 py-4 rounded-xl font-bold tracking-widest hover:bg-yellow-500 transition">ENTRAR / CREAR CUENTA</button>
-        </div>
-      </div>
-    );
-  }
-
-  const isBlocked = !userProfile || userProfile.status === 'incomplete';
-
-  if (isBlocked) {
-    return (
-      <div className="relative min-h-screen bg-gray-50 flex flex-col">
-        <div className="absolute inset-0 z-0 grayscale-[50%] opacity-40 pointer-events-none">
-          <MapComponent />
-        </div>
-
-        <header className="relative z-20 bg-white/80 backdrop-blur-sm border-b border-gray-100 p-4 flex justify-between items-center">
-            <h1 className="text-xl font-bold text-gray-950 tracking-tighter">ENCENDI'O</h1>
-            <button onClick={logout} className="text-sm font-bold text-gray-500 hover:text-red-500">Cerrar Sesión</button>
-        </header>
-
-        <main className="relative z-20 flex-1 flex items-center justify-center p-6">
-          <div className="bg-white/95 backdrop-blur-md p-10 rounded-3xl shadow-2xl border border-yellow-100 text-center max-w-xl w-full">
-            <div className="w-20 h-20 bg-yellow-400 text-gray-950 rounded-full flex items-center justify-center mx-auto mb-8 shadow-inner"><Target className="w-10 h-10" /></div>
-            <h2 className="text-3xl font-black text-gray-950 mb-4 tracking-tight">Estás a un paso del Mapa 🚀</h2>
-            <p className="text-lg text-gray-600 mb-10 font-medium">Para desbloquear el acceso total a startups, inversores y talento, primero necesitamos que definas tu misión.</p>
-            {error && <p className="text-red-500 mb-6 bg-red-50 p-3 rounded-xl text-sm font-bold">{error}</p>}
-            <button onClick={() => window.location.href = '/mision'} className="w-full bg-yellow-400 hover:bg-yellow-500 text-gray-950 py-4 px-6 rounded-2xl font-black tracking-widest text-sm flex items-center justify-center gap-3 shadow-lg shadow-yellow-500/20">
-              <ListChecks className="w-5 h-5" /> CONTINUAR CON LA MISIÓN <ArrowRight className="w-5 h-5" />
-            </button>
-          </div>
-        </main>
-      </div>
-    );
-  }
+  const { currentUser } = useAuth();
 
   return (
-    <div className="relative min-h-screen bg-gray-50 flex flex-col">
-      <header className="z-10 bg-white border-b border-gray-100 p-4 flex justify-between items-center sticky top-0 shadow-sm">
-        <h1 className="text-xl font-bold text-gray-950 tracking-tighter">ENCENDI'O MAPA</h1>
-        <button onClick={logout} className="text-sm font-bold text-gray-500 hover:text-red-500">Cerrar Sesión</button>
-      </header>
-      <main className="flex-1">
+    <div className="relative h-screen w-full bg-black overflow-hidden">
+      {/* El Mapa de fondo */}
+      <div className="absolute inset-0 z-0">
         <MapComponent />
-      </main>
+      </div>
+
+      {/* Capa oscura para legibilidad */}
+      <div className="absolute inset-0 bg-black/40 z-10" />
+
+      {/* Contenido Principal */}
+      <div className="relative z-20 h-full flex flex-col p-8 md:p-16">
+        <header>
+          <h1 className="text-white font-black text-4xl tracking-tighter italic">
+            ENCENDI'O<span className="text-yellow-500">.</span>
+          </h1>
+        </header>
+
+        <main className="mt-auto max-w-xl">
+          <Star className="text-yellow-500 mb-4 w-8 h-8" />
+          
+          {!currentUser ? (
+            <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-1000">
+              <h2 className="text-white text-5xl font-black leading-none uppercase">
+                Registra tu <br />
+                <span className="text-yellow-500">Startup</span>
+              </h2>
+              
+              <p className="text-gray-300 text-lg leading-relaxed max-w-md">
+                Antes de ver el mapa, necesitamos conocer tu visión para conectar con el ecosistema.
+              </p>
+
+              <div className="flex gap-4">
+                <Link 
+                  to="/auth" 
+                  className="bg-yellow-500 hover:bg-yellow-600 text-black px-8 py-4 rounded-xl font-black text-xs tracking-widest uppercase transition-all transform hover:scale-105"
+                >
+                  ENTRAR / CREAR CUENTA
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="bg-black/60 backdrop-blur-md border border-white/10 p-6 rounded-2xl inline-block">
+              <p className="text-yellow-500 font-bold tracking-widest text-xs uppercase mb-1">Sesión Activa</p>
+              <p className="text-white font-medium">Bienvenido, {currentUser.email}</p>
+            </div>
+          )}
+        </main>
+      </div>
     </div>
   );
 };
