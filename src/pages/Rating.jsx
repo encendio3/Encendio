@@ -1,45 +1,126 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { db } from '../config/firebase';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, addDoc, Timestamp } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
 
-const cats = [
-  {key:'ambiente',name:'Ambiente',emoji:'🔥',q:'¿Cómo está el ambiente?',hint:'La energía general del lugar',opts:[{l:5,n:'Encendío',d:'Esto está que arde, to el mundo está en su salsa'},{l:4,n:'Prendío',d:'Está bueno el ambiente, la gente está activa'},{l:3,n:'Tibio',d:'Está so so, ni fu ni fa'},{l:2,n:'Flojo',d:'Está medio muerto, la gente en su burbuja'},{l:1,n:'Apagao',d:'Esto está muerto, ni un alma con energía'}]},
-  {key:'espacio',name:'Espacio',emoji:'👥',q:'¿Qué tan lleno está?',hint:'Capacidad y comodidad del lugar',opts:[{l:5,n:'Encendío',d:'Esto está a tope, no cabe ni un alma más'},{l:4,n:'Prendío',d:'Lleno pero todavía te mueves sin drama'},{l:3,n:'Tibio',d:'Ni lleno ni vacío, normal normal'},{l:2,n:'Flojo',d:'Hay espacio pa bailar solo, poca gente'},{l:1,n:'Apagao',d:'Somos cuatro gatos y el bartender'}]},
-  {key:'musica',name:'Música',emoji:'🎵',q:'¿Cómo está la música?',hint:'Lo que está sonando esta noche',opts:[{l:5,n:'Encendío',d:'La música está en su punto, to el mundo en la pista'},{l:4,n:'Prendío',d:'Está sonando bien sabroso, el cuerpo se mueve solo'},{l:3,n:'Tibio',d:'Está pasable, no ofende pero tampoco convence'},{l:2,n:'Flojo',d:'Mezcla bien chipichape, no convence a nadie'},{l:1,n:'Apagao',d:'Esto está en silencio o sonando un desastre'}]},
-  {key:'parking',name:'Parking',emoji:'🚗',q:'¿Cómo estuvo el parking?',hint:'Facilidad para estacionar',opts:[{l:5,n:'Encendío',d:'Parquié cerquita, rápido y gratis'},{l:4,n:'Prendío',d:'Encontré sin dar muchas vueltas'},{l:3,n:'Tibio',d:'Tuve que caminar un chin pero encontré'},{l:2,n:'Flojo',d:'Me tardé un siglo buscando, casi me voy'},{l:1,n:'Apagao',d:'Llegué en Uber porque esto es un tapón'}]},
-  {key:'precios',name:'Precios',emoji:'💵',q:'¿Cómo están los precios?',hint:'Valor por lo que pagas',opts:[{l:5,n:'Encendío',d:'Está bien de precio, vale cada chavito'},{l:4,n:'Prendío',d:'Normal, dentro de lo que uno espera'},{l:3,n:'Tibio',d:'Un poquito caros pero se perdona'},{l:2,n:'Flojo',d:'Los precios están pasaos, caro pa lo que es'},{l:1,n:'Apagao',d:'Esto es un robo, paqueteros totales'}]},
-  {key:'servicio',name:'Servicio en el bar',emoji:'🍹',q:'¿Cómo está el servicio?',hint:'Qué tan fácil es pedir una bebida',opts:[{l:5,n:'Encendío',d:'Te atienden al momento, el trago llega volando'},{l:4,n:'Prendío',d:'Espera corta, sin changuería'},{l:3,n:'Tibio',d:'Hay que esperar un chin pero llega'},{l:2,n:'Flojo',d:'Los del bar arrollaos, tardas un chin pa que te atiendan'},{l:1,n:'Apagao',d:'Imposible pedir, te quedas con la sed y el bembe parao'}]}
+const TIPOS = [
+  { key: 'barra', emoji: '🍺', label: 'Barra' },
+  { key: 'disco', emoji: '🪩', label: 'Disco / Club' },
+  { key: 'chinchorro', emoji: '🍗', label: 'Chinchorro' },
+  { key: 'musica_en_vivo', emoji: '🎵', label: 'Música en vivo' },
+  { key: 'restaurante', emoji: '🍽️', label: 'Restaurante' },
+  { key: 'evento', emoji: '🎉', label: 'Evento / Party' },
 ];
 
-export default function Rating({ placeId, placeName, onClose }) {
-  const navigate = useNavigate();
-  const [started, setStarted] = useState(false);
+const CATS = [
+  { key: 'ambiente', name: 'Ambiente', emoji: '🔥', q: '¿Cómo está el ambiente?', hint: 'La energía general del lugar',
+    opts: [{l:5,n:'Encendío',d:'Esto está que arde, to el mundo está en su salsa'},{l:4,n:'Prendío',d:'Está bueno el ambiente, la gente está activa'},{l:3,n:'Tibio',d:'Está so so, ni fu ni fa'},{l:2,n:'Flojo',d:'Está medio muerto, la gente en su burbuja'},{l:1,n:'Apagao',d:'Esto está muerto, ni un alma con energía'}]},
+  { key: 'espacio', name: 'Espacio', emoji: '👥', q: '¿Qué tan lleno está?', hint: 'Capacidad y comodidad del lugar',
+    opts: [{l:5,n:'Encendío',d:'Esto está a tope, no cabe ni un alma más'},{l:4,n:'Prendío',d:'Lleno pero todavía te mueves sin drama'},{l:3,n:'Tibio',d:'Ni lleno ni vacío, normal normal'},{l:2,n:'Flojo',d:'Hay espacio pa bailar solo, poca gente'},{l:1,n:'Apagao',d:'Somos cuatro gatos y el bartender'}]},
+  { key: 'musica', name: 'Música', emoji: '🎵', q: '¿Cómo está la música?', hint: 'Lo que está sonando esta noche',
+    opts: [{l:5,n:'Encendío',d:'La música está en su punto, to el mundo en la pista'},{l:4,n:'Prendío',d:'Está sonando bien sabroso, el cuerpo se mueve solo'},{l:3,n:'Tibio',d:'Está pasable, no ofende pero tampoco convence'},{l:2,n:'Flojo',d:'Mezcla bien chipichape, no convence a nadie'},{l:1,n:'Apagao',d:'Esto está en silencio o sonando un desastre'}]},
+  { key: 'parking', name: 'Parking', emoji: '🚗', q: '¿Cómo estuvo el parking?', hint: 'Facilidad para estacionar',
+    opts: [{l:5,n:'Encendío',d:'Parquié cerquita, rápido y gratis'},{l:4,n:'Prendío',d:'Encontré sin dar muchas vueltas'},{l:3,n:'Tibio',d:'Tuve que caminar un chin pero encontré'},{l:2,n:'Flojo',d:'Me tardé un siglo buscando, casi me voy'},{l:1,n:'Apagao',d:'Llegué en Uber porque esto es un tapón'}]},
+  { key: 'precios', name: 'Precios', emoji: '💵', q: '¿Cómo están los precios?', hint: 'Valor por lo que pagas',
+    opts: [{l:5,n:'Encendío',d:'Está bien de precio, vale cada chavito'},{l:4,n:'Prendío',d:'Normal, dentro de lo que uno espera'},{l:3,n:'Tibio',d:'Un poquito caros pero se perdona'},{l:2,n:'Flojo',d:'Los precios están pasaos, caro pa lo que es'},{l:1,n:'Apagao',d:'Esto es un robo, paqueteros totales'}]},
+  { key: 'servicio', name: 'Servicio en el bar', emoji: '🍹', q: '¿Cómo está el servicio?', hint: 'Qué tan fácil es pedir una bebida',
+    opts: [{l:5,n:'Encendío',d:'Te atienden al momento, el trago llega volando'},{l:4,n:'Prendío',d:'Espera corta, sin changuería'},{l:3,n:'Tibio',d:'Hay que esperar un chin pero llega'},{l:2,n:'Flojo',d:'Los del bar arrollaos, tardas un chin pa que te atiendan'},{l:1,n:'Apagao',d:'Imposible pedir, te quedas con la sed y el bembe parao'}]},
+];
+
+const NIVELES = { 5: 'Encendío', 4: 'Prendío', 3: 'Tibio', 2: 'Flojo', 1: 'Apagao' };
+
+// step: 'location' | 'tipo' | 'rating' | 'done'
+export default function Rating({ onClose, onSubmitted, zona }) {
+  const [step, setStep] = useState('location');
+  const [placeName, setPlaceName] = useState('');
+  const [placeId, setPlaceId] = useState('');
+  const [lugares, setLugares] = useState([]);
+  const [buscando, setBuscando] = useState(false);
+  const [tipo, setTipo] = useState('');
   const [cur, setCur] = useState(0);
   const [sel, setSel] = useState({});
-  const [finished, setFinished] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [busqueda, setBusqueda] = useState('');
 
-  const cat = cats[cur];
+  const cat = CATS[cur];
   const s = sel[cat?.key];
 
+  // Buscar lugares cercanos via geolocalización
+  const detectarUbicacion = () => {
+    setBuscando(true);
+    if (!navigator.geolocation) {
+      alert('Tu navegador no soporta geolocalización.');
+      setBuscando(false);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(pos => {
+      buscarLugaresCercanos(pos.coords.latitude, pos.coords.longitude);
+    }, () => {
+      setBuscando(false);
+      alert('No pudimos detectar tu ubicación. Busca el lugar manualmente.');
+    });
+  };
+
+  const buscarLugaresCercanos = (lat, lng) => {
+    if (!window.google) { setBuscando(false); return; }
+    const latLng = new window.google.maps.LatLng(lat, lng);
+    const map = new window.google.maps.Map(document.createElement('div'));
+    const service = new window.google.maps.places.PlacesService(map);
+    service.nearbySearch({ location: latLng, radius: '500', openNow: true }, (results, status) => {
+      setBuscando(false);
+      if (status === window.google.maps.places.PlacesServiceStatus.OK && results) {
+        setLugares(results.slice(0, 10).map(r => ({ id: r.place_id, name: r.name, address: r.vicinity })));
+      }
+    });
+  };
+
+  const buscarManual = () => {
+    if (!busqueda.trim() || !window.google) return;
+    setBuscando(true);
+    const map = new window.google.maps.Map(document.createElement('div'));
+    const service = new window.google.maps.places.PlacesService(map);
+    service.textSearch({ query: busqueda + ' Puerto Rico' }, (results, status) => {
+      setBuscando(false);
+      if (status === window.google.maps.places.PlacesServiceStatus.OK && results) {
+        setLugares(results.slice(0, 8).map(r => ({ id: r.place_id, name: r.name, address: r.formatted_address })));
+      }
+    });
+  };
+
+  const seleccionarLugar = (lugar) => {
+    setPlaceName(lugar.name);
+    setPlaceId(lugar.id);
+    setStep('tipo');
+  };
+
   const pick = (l) => setSel({ ...sel, [cat.key]: l });
+
   const goNext = () => {
     if (s === undefined) return;
-    if (cur < cats.length - 1) setCur(cur + 1);
-    else guardarRating();
+    if (cur < CATS.length - 1) setCur(cur + 1);
+    else guardar();
   };
+
   const goBack = () => { if (cur > 0) setCur(cur - 1); };
 
-  const guardarRating = async () => {
+  const guardar = async () => {
     setSaving(true);
     try {
       const auth = getAuth();
       const user = auth.currentUser;
+      const ahora = Timestamp.now();
+      const expira = Timestamp.fromMillis(Date.now() + 6 * 60 * 60 * 1000);
+
+      // Calcular promedio general
+      const vals = Object.values(sel).filter(v => v !== undefined);
+      const promedio = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+      const nivel = promedio >= 4.5 ? 'Encendío' : promedio >= 3.5 ? 'Prendío' : promedio >= 2.5 ? 'Tibio' : promedio >= 1.5 ? 'Flojo' : 'Apagao';
+
       await addDoc(collection(db, 'ratings'), {
-        placeId: placeId || 'sin-id',
-        placeName: placeName || 'Lugar desconocido',
+        placeId,
+        placeName,
+        tipoLugar: tipo,
+        zona: zona || 'Zona Metro',
         userId: user?.uid || 'anonimo',
         ambiente: sel.ambiente || null,
         espacio: sel.espacio || null,
@@ -47,104 +128,197 @@ export default function Rating({ placeId, placeName, onClose }) {
         parking: sel.parking || null,
         precios: sel.precios || null,
         servicio: sel.servicio || null,
-        creadoEn: serverTimestamp()
+        promedio: Math.round(promedio * 10) / 10,
+        nivel,
+        creadoEn: ahora,
+        expiraEn: expira,
       });
-      setFinished(true);
+
+      setStep('done');
+      if (onSubmitted) onSubmitted();
     } catch (e) {
-      console.error('Error guardando rating:', e);
+      console.error(e);
       alert('Hubo un error. Intenta de nuevo.');
     } finally {
       setSaving(false);
     }
   };
 
-  const reset = () => {
-    setCur(0); setSel({}); setFinished(false); setStarted(false);
-    if (onClose) onClose();
+  const card = {
+    background: 'var(--surface)',
+    border: '1px solid var(--border2)',
+    borderRadius: '12px',
+    width: '100%',
+    maxWidth: '480px',
+    overflow: 'hidden',
+    position: 'relative',
   };
 
-  if (finished) {
-    const nm = {5:'Encendío',4:'Prendío',3:'Tibio',2:'Flojo',1:'Apagao'};
-    const cn = {ambiente:'Ambiente',espacio:'Espacio',musica:'Música',parking:'Parking',precios:'Precios',servicio:'Servicio'};
+  const overlay = {
+    position: 'fixed', inset: 0, zIndex: 200,
+    background: 'rgba(0,0,0,0.85)',
+    backdropFilter: 'blur(4px)',
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    padding: '20px',
+  };
+
+  // DONE
+  if (step === 'done') {
+    const vals = Object.values(sel).filter(v => v !== undefined);
+    const prom = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const niv = prom >= 4.5 ? 'Encendío' : prom >= 3.5 ? 'Prendío' : prom >= 2.5 ? 'Tibio' : prom >= 1.5 ? 'Flojo' : 'Apagao';
     return (
-      <div className="phone">
-        <div className="success show">
-          <div className="s-icon">✦</div>
-          <div className="s-title">¡Encendío!</div>
-          <div className="s-sub">Tu rating fue añadido al mapa. Gracias por mantener la comunidad al día.</div>
-          <div className="s-pills">
+      <div style={overlay} onClick={onClose}>
+        <div style={{ ...card, padding: '48px 28px', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
+          <div style={{ fontSize: '48px', marginBottom: '16px' }}>✦</div>
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: '36px', color: 'var(--gold)', letterSpacing: '0.04em', marginBottom: '8px' }}>¡Encendío!</div>
+          <div style={{ fontSize: '14px', color: 'var(--soft)', marginBottom: '8px' }}><strong style={{ color: 'var(--text)' }}>{placeName}</strong></div>
+          <div style={{ fontSize: '20px', fontWeight: 500, color: 'var(--gold)', marginBottom: '24px' }}>{niv}</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'center', marginBottom: '28px' }}>
             {Object.entries(sel).map(([k, v]) => (
-              <div key={k} className="s-pill">{cn[k]}: {nm[v]}</div>
+              <div key={k} style={{ padding: '6px 14px', borderRadius: '20px', background: 'rgba(245,200,66,0.08)', border: '1px solid rgba(245,200,66,0.2)', fontSize: '12px', color: 'var(--gold)' }}>
+                {CATS.find(c => c.key === k)?.name}: {NIVELES[v]}
+              </div>
             ))}
           </div>
-          <button className="s-btn" onClick={reset}>Ver el mapa</button>
+          <button className="s-btn" onClick={onClose}>Ver el mapa</button>
         </div>
       </div>
     );
   }
 
-  return (
-    <div className="phone">
-      {!started ? (
-        <div className="notify-banner" style={{ display: 'flex' }}>
-          <div className="notify-dot"></div>
-          <div className="notify-text">
-            <strong>¿Estás en {placeName || 'este lugar'}?</strong>
-            ¿Cómo está el ambiente esta noche?
-          </div>
-          <button className="notify-btn-sm" onClick={() => setStarted(true)}>Calificar</button>
-        </div>
-      ) : (
-        <div className="flow" style={{ display: 'block' }}>
-          <div className="topbar">
+  // LOCATION
+  if (step === 'location') {
+    return (
+      <div style={overlay} onClick={onClose}>
+        <div style={card} onClick={e => e.stopPropagation()}>
+          <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <div className="place-name">{placeName || 'Calificando'}</div>
-              <div className="place-sub">Calificando ahora</div>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '24px', color: 'var(--gold)', letterSpacing: '0.04em' }}>Encender punto</div>
+              <div style={{ fontSize: '12px', color: 'var(--soft)', marginTop: '2px' }}>¿Dónde estás ahora mismo?</div>
             </div>
-            <button className="close-btn" onClick={reset}>×</button>
+            <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--soft)', fontSize: '22px', cursor: 'pointer' }}>×</button>
           </div>
-
-          <div className="prog-wrap">
-            <div className="prog-label">
-              <div className="prog-cat">{cat.name}</div>
-              <div className="prog-n">{cur + 1} de {cats.length}</div>
-            </div>
-            <div className="prog-bar">
-              <div className="prog-fill" style={{ width: `${((cur + 1) / cats.length) * 100}%` }}></div>
-            </div>
-            <div className="prog-dots">
-              {cats.map((_, i) => (
-                <div key={i} className={`dot ${i < cur ? 'done' : ''} ${i === cur ? 'active' : ''}`}></div>
-              ))}
-            </div>
-          </div>
-
-          <div className="card">
-            <div className="cat-emoji">{cat.emoji}</div>
-            <div className="cat-q">{cat.q}</div>
-            <div className="cat-hint">{cat.hint}</div>
-            <div className="opts">
-              {cat.opts.map(o => (
-                <div key={o.l} className={`opt ${s === o.l ? 'sel' : ''}`} onClick={() => pick(o.l)}>
-                  <div className={`opt-lvl l${o.l}`}>{o.l}</div>
-                  <div className="opt-info">
-                    <div className={`opt-name n${o.l}`}>{o.n}</div>
-                    <div className="opt-desc">{o.d}</div>
-                  </div>
-                  <div className="opt-chk">✓</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="btns">
-            <button className="btn-back" style={{ visibility: cur === 0 ? 'hidden' : 'visible' }} onClick={goBack}>← Atrás</button>
-            <button className={`btn-next ${s !== undefined ? 'ready' : ''}`} onClick={goNext} disabled={saving}>
-              {saving ? 'Guardando...' : cur === cats.length - 1 ? 'Someter ✓' : 'Siguiente →'}
+          <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <button onClick={detectarUbicacion} disabled={buscando}
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', background: 'var(--gold)', color: '#0a0a0a', border: 'none', borderRadius: '8px', padding: '14px', fontSize: '14px', fontWeight: 500, cursor: 'pointer', fontFamily: 'var(--font-body)' }}>
+              📍 {buscando ? 'Buscando...' : 'Detectar mi ubicación'}
             </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div style={{ flex: 1, height: '1px', background: 'var(--border)' }} />
+              <span style={{ fontSize: '11px', color: 'var(--muted)' }}>o busca el lugar</span>
+              <div style={{ flex: 1, height: '1px', background: 'var(--border)' }} />
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <input value={busqueda} onChange={e => setBusqueda(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && buscarManual()}
+                placeholder="Nombre del lugar..." style={{ flex: 1, background: 'var(--surface2)', border: '1px solid var(--border2)', borderRadius: '4px', padding: '12px 16px', fontSize: '14px', color: 'var(--text)', fontFamily: 'var(--font-body)', outline: 'none' }} />
+              <button onClick={buscarManual} style={{ background: 'var(--surface2)', border: '1px solid var(--border2)', borderRadius: '4px', padding: '12px 16px', color: 'var(--gold)', cursor: 'pointer', fontSize: '14px' }}>🔍</button>
+            </div>
+            {lugares.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '240px', overflowY: 'auto' }}>
+                {lugares.map(l => (
+                  <div key={l.id} onClick={() => seleccionarLugar(l)}
+                    style={{ padding: '12px 16px', background: 'var(--surface2)', border: '1px solid var(--border2)', borderRadius: '8px', cursor: 'pointer', transition: 'border-color 0.2s' }}
+                    onMouseOver={e => e.currentTarget.style.borderColor = 'var(--gold)'}
+                    onMouseOut={e => e.currentTarget.style.borderColor = 'var(--border2)'}>
+                    <div style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text)' }}>{l.name}</div>
+                    <div style={{ fontSize: '12px', color: 'var(--soft)', marginTop: '2px' }}>{l.address}</div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
-      )}
+      </div>
+    );
+  }
+
+  // TIPO DE LUGAR
+  if (step === 'tipo') {
+    return (
+      <div style={overlay} onClick={onClose}>
+        <div style={card} onClick={e => e.stopPropagation()}>
+          <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '24px', color: 'var(--gold)', letterSpacing: '0.04em' }}>{placeName}</div>
+              <div style={{ fontSize: '12px', color: 'var(--soft)', marginTop: '2px' }}>¿Qué tipo de lugar es?</div>
+            </div>
+            <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--soft)', fontSize: '22px', cursor: 'pointer' }}>×</button>
+          </div>
+          <div style={{ padding: '24px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            {TIPOS.map(t => (
+              <button key={t.key} onClick={() => { setTipo(t.key); setStep('rating'); }}
+                style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '14px 16px', background: tipo === t.key ? 'rgba(245,200,66,0.1)' : 'var(--surface2)', border: tipo === t.key ? '1px solid var(--gold)' : '1px solid var(--border2)', borderRadius: '8px', cursor: 'pointer', fontFamily: 'var(--font-body)', color: 'var(--text)', fontSize: '14px', transition: 'all 0.15s', textAlign: 'left' }}>
+                <span style={{ fontSize: '20px' }}>{t.emoji}</span>
+                <span>{t.label}</span>
+              </button>
+            ))}
+          </div>
+          <div style={{ padding: '0 24px 20px' }}>
+            <button onClick={() => setStep('location')} style={{ background: 'none', border: 'none', color: 'var(--soft)', fontSize: '13px', cursor: 'pointer', fontFamily: 'var(--font-body)' }}>← Cambiar lugar</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // RATING — 6 categorías
+  return (
+    <div style={overlay} onClick={onClose}>
+      <div style={card} onClick={e => e.stopPropagation()}>
+        <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div>
+            <div style={{ fontSize: '15px', fontWeight: 500, color: 'var(--text)' }}>{placeName}</div>
+            <div style={{ fontSize: '11px', color: 'var(--soft)', marginTop: '2px' }}>{TIPOS.find(t => t.key === tipo)?.emoji} {TIPOS.find(t => t.key === tipo)?.label}</div>
+          </div>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--soft)', fontSize: '22px', cursor: 'pointer' }}>×</button>
+        </div>
+
+        <div style={{ padding: '12px 20px 0' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+            <span style={{ fontSize: '11px', letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--gold)' }}>{cat.name}</span>
+            <span style={{ fontSize: '11px', color: 'var(--muted)' }}>{cur + 1} de {CATS.length}</span>
+          </div>
+          <div style={{ height: '3px', background: 'var(--border)', borderRadius: '2px', overflow: 'hidden' }}>
+            <div style={{ height: '100%', background: 'var(--gold)', borderRadius: '2px', width: `${((cur + 1) / CATS.length) * 100}%`, transition: 'width 0.4s' }} />
+          </div>
+          <div style={{ display: 'flex', gap: '6px', marginTop: '10px', justifyContent: 'center' }}>
+            {CATS.map((_, i) => (
+              <div key={i} style={{ width: i === cur ? '18px' : '6px', height: '6px', borderRadius: i === cur ? '3px' : '50%', background: i < cur ? 'var(--gold)' : i === cur ? 'var(--gold)' : 'var(--border)', transition: 'all 0.3s' }} />
+            ))}
+          </div>
+        </div>
+
+        <div style={{ padding: '20px 20px 12px' }}>
+          <div style={{ fontSize: '28px', marginBottom: '10px' }}>{cat.emoji}</div>
+          <div style={{ fontSize: '18px', fontWeight: 500, color: 'var(--text)', marginBottom: '4px' }}>{cat.q}</div>
+          <div style={{ fontSize: '12px', color: 'var(--soft)', marginBottom: '16px' }}>{cat.hint}</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+            {cat.opts.map(o => (
+              <div key={o.l} onClick={() => pick(o.l)}
+                style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 14px', background: s === o.l ? 'rgba(245,200,66,0.07)' : '#1a1a1a', border: s === o.l ? '1px solid var(--gold)' : '1px solid #2a2a2a', borderRadius: '10px', cursor: 'pointer', transition: 'all 0.15s' }}>
+                <div style={{ width: '28px', height: '28px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 600, flexShrink: 0, background: o.l === 5 ? 'rgba(245,200,66,.15)' : o.l === 4 ? 'rgba(255,140,66,.15)' : o.l === 3 ? 'rgba(100,160,255,.12)' : o.l === 2 ? 'rgba(100,120,200,.12)' : 'rgba(80,80,80,.25)', color: o.l === 5 ? 'var(--gold)' : o.l === 4 ? '#ff8c42' : o.l === 3 ? '#64a0ff' : o.l === 2 ? '#6478c8' : 'var(--soft)' }}>
+                  {o.l}
+                </div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: '13px', fontWeight: 500, marginBottom: '2px', color: o.l === 5 ? 'var(--gold)' : o.l === 4 ? '#ff8c42' : o.l === 3 ? '#64a0ff' : o.l === 2 ? '#6478c8' : 'var(--soft)' }}>{o.n}</div>
+                  <div style={{ fontSize: '11px', color: 'var(--soft)', lineHeight: 1.4 }}>{o.d}</div>
+                </div>
+                <div style={{ fontSize: '14px', color: 'var(--gold)', opacity: s === o.l ? 1 : 0, transition: 'opacity 0.15s' }}>✓</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ padding: '14px 20px 20px', display: 'flex', gap: '10px', borderTop: '1px solid var(--border)', background: '#111' }}>
+          <button onClick={goBack} style={{ flex: 1, padding: '13px', borderRadius: '8px', background: '#1e1e1e', border: '1.5px solid #444', color: '#ccc', fontSize: '14px', fontWeight: 500, cursor: 'pointer', fontFamily: 'var(--font-body)', visibility: cur === 0 ? 'hidden' : 'visible' }}>← Atrás</button>
+          <button onClick={goNext} disabled={saving || s === undefined}
+            style={{ flex: 2, padding: '13px', borderRadius: '8px', background: s !== undefined ? 'var(--gold)' : '#252525', border: s !== undefined ? '1px solid var(--gold)' : '1.5px solid #444', color: s !== undefined ? '#0a0a0a' : '#666', fontSize: '14px', fontWeight: 500, cursor: s !== undefined ? 'pointer' : 'default', fontFamily: 'var(--font-body)', transition: 'all 0.2s' }}>
+            {saving ? 'Guardando...' : cur === CATS.length - 1 ? 'Someter ✓' : 'Siguiente →'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
