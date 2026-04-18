@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { doc, updateDoc } from 'firebase/firestore';
+import { doc, updateDoc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
 
 const municipios = ["Adjuntas","Aguada","Aguadilla","Aguas Buenas","Aibonito","Añasco","Arecibo","Arroyo","Barceloneta","Barranquitas","Bayamón","Cabo Rojo","Caguas","Camuy","Canóvanas","Carolina","Cataño","Cayey","Ceiba","Ciales","Cidra","Coamo","Comerío","Corozal","Culebra","Dorado","Fajardo","Florida","Guánica","Guayama","Guayanilla","Guaynabo","Gurabo","Hatillo","Hormigueros","Humacao","Isabela","Jayuya","Juana Díaz","Juncos","Lajas","Lares","Las Marías","Las Piedras","Loíza","Luquillo","Manatí","Maricao","Maunabo","Mayagüez","Moca","Morovis","Naguabo","Naranjito","Orocovis","Patillas","Peñuelas","Ponce","Quebradillas","Rincón","Río Grande","Sabana Grande","Salinas","San Germán","San Juan","San Lorenzo","San Sebastián","Santa Isabel","Toa Alta","Toa Baja","Trujillo Alto","Utuado","Vega Alta","Vega Baja","Vieques","Villalba","Yabucoa","Yauco"];
@@ -22,76 +22,92 @@ export default function Onboarding() {
   const [cur, setCur] = useState(0);
   const [sel, setSel] = useState({});
   const [finished, setFinished] = useState(false);
-  const [saving, setSaving] = useState(false); // Para mostrar que está guardando
+  const [saving, setSaving] = useState(false);
+  const [checking, setChecking] = useState(true);
+
+  // Verificar si el perfil ya fue completado — si sí, redirigir al home
+  useEffect(() => {
+    const checkPerfil = async () => {
+      const user = auth.currentUser;
+      if (!user) { navigate('/auth'); return; }
+      try {
+        const snap = await getDoc(doc(db, 'usuarios', user.uid));
+        if (snap.exists() && snap.data().perfilCompleto === true) {
+          navigate('/');
+          return;
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      setChecking(false);
+    };
+    checkPerfil();
+  }, [navigate]);
 
   const s = steps[cur];
   const val = sel[s.key];
-
-  const pickSingle = (v) => setSel({ ...sel, [s.key]: v });
-  
-  const pickMulti = (v) => {
-    const arr = sel[s.key] || [];
-    if (arr.includes(v)) {
-      setSel({ ...sel, [s.key]: arr.filter(item => item !== v) });
-    } else {
-      setSel({ ...sel, [s.key]: [...arr, v] });
-    }
-  };
-
-  const pickSelect = (v) => setSel({ ...sel, [s.key]: v || undefined });
-
   const hasVal = s.type === 'multi' ? (val && val.length > 0) : !!val;
 
-  // === AQUÍ ESTÁ LA MAGIA QUE GUARDA EN FIREBASE ===
+  const pickSingle = (v) => setSel({ ...sel, [s.key]: v });
+  const pickMulti = (v) => {
+    const arr = sel[s.key] || [];
+    setSel({ ...sel, [s.key]: arr.includes(v) ? arr.filter(i => i !== v) : [...arr, v] });
+  };
+  const pickSelect = (v) => setSel({ ...sel, [s.key]: v || undefined });
+
   const goNext = async () => {
     if (!hasVal) return;
-    
-    // Si no es la última pregunta, pasa a la siguiente
     if (cur < steps.length - 1) {
       setCur(cur + 1);
-    } 
-    // Si es la última pregunta, guarda todo en Firebase
-    else {
+    } else {
       setSaving(true);
       try {
         const user = auth.currentUser;
         if (user) {
-          // Buscamos el documento de este usuario en específico
-          const userRef = doc(db, 'usuarios', user.uid);
-          // Actualizamos su documento añadiendo todas las respuestas del onboarding
-          await updateDoc(userRef, {
+          await updateDoc(doc(db, 'usuarios', user.uid), {
             perfilOnboarding: sel,
             perfilCompleto: true
           });
         }
-        setFinished(true); // Mostramos la pantalla de éxito
+        setFinished(true);
       } catch (error) {
-        console.error("Error guardando datos:", error);
-        alert("Hubo un error guardando tu perfil. Intenta de nuevo.");
+        console.error(error);
+        alert('Hubo un error guardando tu perfil. Intenta de nuevo.');
       } finally {
         setSaving(false);
       }
     }
   };
 
+  // No hay goBack en el primer paso — y tampoco permitimos regresar después de completar
   const goBack = () => { if (cur > 0) setCur(cur - 1); };
+
+  if (checking) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--black)', color: 'var(--gold)', fontFamily: 'var(--font-display)', fontSize: '24px', letterSpacing: '0.1em' }}>
+        ENCENDI'O
+      </div>
+    );
+  }
 
   if (finished) {
     return (
-      <div className="wrap" style={{ marginTop: '50px' }}>
-        <div className="success show">
-          <div className="s-icon">✦</div>
-          <div className="s-title">¡Prendío!</div>
-          <div className="s-sub">Tu perfil está listo. Ahora el mapa sabe quién eres y qué buscas.</div>
-          <button className="s-btn" onClick={() => navigate('/')}>Ver el mapa</button>
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
+        <div className="wrap">
+          <div className="success show">
+            <div className="s-icon">✦</div>
+            <div className="s-title">¡Prendío!</div>
+            <div className="s-sub">Tu perfil está listo. Ahora el mapa sabe quién eres y qué buscas.</div>
+            <button className="s-btn" onClick={() => navigate('/')}>Ver el mapa</button>
+          </div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="wrap" style={{ marginTop: '50px' }}>
-      <div id="main">
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}>
+      <div className="wrap">
         <div className="header">
           <div className="logo">ENCENDI'O</div>
           <div className="prog-bar">
@@ -102,12 +118,12 @@ export default function Onboarding() {
             <div className="prog-count">{cur + 1} de {steps.length}</div>
           </div>
         </div>
-        
+
         <div className="card">
           <div className="step-emoji">{s.emoji}</div>
           <div className="step-q">{s.q}</div>
           <div className="step-hint">{s.hint}</div>
-          
+
           {s.type === 'single' && (
             <div className="single-opts">
               {s.opts.map(o => (
@@ -120,24 +136,19 @@ export default function Onboarding() {
 
           {s.type === 'multi' && (
             <div className="multi-opts">
-              {s.opts.map(o => {
-                const isSel = (val || []).includes(o);
-                return (
-                  <div key={o} className={`m-opt ${isSel ? 'sel' : ''}`} onClick={() => pickMulti(o)}>
-                    {o}
-                  </div>
-                )
-              })}
+              {s.opts.map(o => (
+                <div key={o} className={`m-opt ${(val || []).includes(o) ? 'sel' : ''}`} onClick={() => pickMulti(o)}>
+                  {o}
+                </div>
+              ))}
             </div>
           )}
 
           {s.type === 'select' && (
             <div className="sel-wrap">
-              <select value={val || ''} onChange={(e) => pickSelect(e.target.value)}>
+              <select value={val || ''} onChange={e => pickSelect(e.target.value)}>
                 <option value="">Selecciona tu municipio</option>
-                {s.opts.map(o => (
-                  <option key={o} value={o}>{o}</option>
-                ))}
+                {s.opts.map(o => <option key={o} value={o}>{o}</option>)}
               </select>
             </div>
           )}
@@ -145,13 +156,8 @@ export default function Onboarding() {
 
         <div className="footer">
           <button className="btn-back" style={{ visibility: cur === 0 ? 'hidden' : 'visible' }} onClick={goBack}>← Atrás</button>
-          
-          <button 
-            className={`btn-next ${hasVal ? 'ready' : ''}`} 
-            onClick={goNext}
-            disabled={saving}
-          >
-            {saving ? 'Guardando...' : (cur === steps.length - 1 ? 'Completar perfil ✓' : 'Siguiente →')}
+          <button className={`btn-next ${hasVal ? 'ready' : ''}`} onClick={goNext} disabled={saving}>
+            {saving ? 'Guardando...' : cur === steps.length - 1 ? 'Completar perfil ✓' : 'Siguiente →'}
           </button>
         </div>
       </div>
