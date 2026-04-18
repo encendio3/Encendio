@@ -3,6 +3,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../config/firebase';
 import { doc, setDoc } from 'firebase/firestore';
+import { getAuth, sendPasswordResetEmail } from 'firebase/auth';
 
 const Auth = () => {
   const [mode, setMode] = useState('signup');
@@ -11,9 +12,11 @@ const Auth = () => {
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showPw, setShowPw] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
   const { signup, login, googleSignIn } = useAuth();
   const navigate = useNavigate();
+  const auth = getAuth();
 
   const handleChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
 
@@ -21,8 +24,7 @@ const Auth = () => {
     ? formData.firstName && formData.email.includes('@') && formData.phone.length >= 10 && formData.password.length >= 8
     : formData.email.includes('@') && formData.password.length >= 6;
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async () => {
     if (!isReady) return;
     setError('');
     setLoading(true);
@@ -56,12 +58,14 @@ const Auth = () => {
   };
 
   const handleGoogle = async () => {
+    setError('');
     try {
       const result = await googleSignIn();
-      await setDoc(doc(db, 'usuarios', result.user.uid), {
-        nombreCompleto: result.user.displayName,
-        correo: result.user.email,
-        foto: result.user.photoURL,
+      const user = result.user;
+      await setDoc(doc(db, 'usuarios', user.uid), {
+        nombreCompleto: user.displayName || '',
+        correo: user.email,
+        foto: user.photoURL || '',
         verificado: true,
         puntosEncendidos: 0,
         perfilCompleto: false,
@@ -69,7 +73,22 @@ const Auth = () => {
       }, { merge: true });
       navigate('/mision');
     } catch (err) {
-      setError('Error al conectar con Google.');
+      if (err.code === 'auth/popup-closed-by-user') return;
+      setError('Error al conectar con Google. Intenta de nuevo.');
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (!formData.email.includes('@')) {
+      setError('Escribe tu correo arriba primero.');
+      return;
+    }
+    try {
+      await sendPasswordResetEmail(auth, formData.email);
+      setResetSent(true);
+      setError('');
+    } catch (err) {
+      setError('No encontramos una cuenta con ese correo.');
     }
   };
 
@@ -92,15 +111,10 @@ const Auth = () => {
     color: 'var(--soft)'
   };
 
-  const fieldGroup = {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '6px'
-  };
-
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '80px 20px 40px' }}>
 
+      {/* NAV */}
       <nav>
         <a href="/" className="nav-logo">ENCENDI'O</a>
         <div className="nav-right">
@@ -108,26 +122,30 @@ const Auth = () => {
         </div>
       </nav>
 
+      {/* CARD */}
       <div className="wrap">
 
-        {/* TABS */}
-        <div style={{ display: 'flex', borderBottom: '1px solid var(--border)' }}>
-          {['signup', 'login'].map(t => (
-            <button key={t} onClick={() => { setMode(t); setError(''); }}
-              style={{
-                flex: 1, padding: '14px', fontSize: '12px', fontWeight: 500,
-                letterSpacing: '0.08em', textTransform: 'uppercase',
-                background: 'none', border: 'none', cursor: 'pointer',
-                color: mode === t ? 'var(--gold)' : 'var(--muted)',
-                borderBottom: mode === t ? '2px solid var(--gold)' : '2px solid transparent',
-                marginBottom: '-1px', transition: 'all 0.2s',
-                fontFamily: 'var(--font-body)'
-              }}>
-              {t === 'signup' ? 'Crear cuenta' : 'Entrar'}
-            </button>
-          ))}
-        </div>
+        {/* TABS — solo se muestran si no hay éxito */}
+        {!success && (
+          <div style={{ display: 'flex', borderBottom: '1px solid var(--border)' }}>
+            {['signup', 'login'].map(t => (
+              <button key={t} onClick={() => { setMode(t); setError(''); setResetSent(false); }}
+                style={{
+                  flex: 1, padding: '14px', fontSize: '12px', fontWeight: 500,
+                  letterSpacing: '0.08em', textTransform: 'uppercase',
+                  background: 'none', border: 'none', cursor: 'pointer',
+                  color: mode === t ? 'var(--gold)' : 'var(--muted)',
+                  borderBottom: mode === t ? '2px solid var(--gold)' : '2px solid transparent',
+                  marginBottom: '-1px', transition: 'all 0.2s',
+                  fontFamily: 'var(--font-body)'
+                }}>
+                {t === 'signup' ? 'Crear cuenta' : 'Entrar'}
+              </button>
+            ))}
+          </div>
+        )}
 
+        {/* PANTALLA DE ÉXITO */}
         {success ? (
           <div className="success show">
             <div className="s-icon">✓</div>
@@ -137,6 +155,7 @@ const Auth = () => {
           </div>
         ) : (
           <>
+            {/* HEADER */}
             <div style={{ padding: '28px 28px 20px', borderBottom: '1px solid var(--border)' }}>
               <div style={{ fontSize: '10px', letterSpacing: '0.2em', textTransform: 'uppercase', color: 'var(--gold)', marginBottom: '8px' }}>
                 {mode === 'signup' ? "Únete a Encendi'o" : 'Bienvenido de vuelta'}
@@ -149,6 +168,7 @@ const Auth = () => {
               </div>
             </div>
 
+            {/* FORM */}
             <div style={{ padding: '24px 28px 28px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
 
               {error && (
@@ -157,15 +177,21 @@ const Auth = () => {
                 </div>
               )}
 
+              {resetSent && (
+                <div style={{ background: 'rgba(245,200,66,0.08)', border: '1px solid rgba(245,200,66,0.3)', borderRadius: '4px', padding: '12px 14px', fontSize: '13px', color: 'var(--gold)' }}>
+                  Te enviamos un correo para restablecer tu contraseña.
+                </div>
+              )}
+
               {mode === 'signup' && (
                 <div style={{ display: 'flex', gap: '12px' }}>
-                  <div style={{ ...fieldGroup, flex: 1 }}>
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <label style={labelStyle}>Nombre</label>
                     <input name="firstName" placeholder="Francisco" onChange={handleChange} style={inputStyle}
                       onFocus={e => e.target.style.borderColor = 'rgba(245,200,66,0.5)'}
                       onBlur={e => e.target.style.borderColor = 'var(--border2)'} />
                   </div>
-                  <div style={{ ...fieldGroup, flex: 1 }}>
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <label style={labelStyle}>Apellido</label>
                     <input name="lastName" placeholder="Pérez" onChange={handleChange} style={inputStyle}
                       onFocus={e => e.target.style.borderColor = 'rgba(245,200,66,0.5)'}
@@ -174,7 +200,7 @@ const Auth = () => {
                 </div>
               )}
 
-              <div style={fieldGroup}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <label style={labelStyle}>Correo electrónico</label>
                 <input name="email" type="email" placeholder="tu@correo.com" onChange={handleChange} style={inputStyle}
                   onFocus={e => e.target.style.borderColor = 'rgba(245,200,66,0.5)'}
@@ -182,7 +208,7 @@ const Auth = () => {
               </div>
 
               {mode === 'signup' && (
-                <div style={fieldGroup}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <label style={labelStyle}>Teléfono</label>
                   <input name="phone" type="tel" placeholder="787-000-0000" onChange={handleChange} style={inputStyle}
                     onFocus={e => e.target.style.borderColor = 'rgba(245,200,66,0.5)'}
@@ -191,8 +217,16 @@ const Auth = () => {
                 </div>
               )}
 
-              <div style={fieldGroup}>
-                <label style={labelStyle}>Contraseña</label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label style={labelStyle}>Contraseña</label>
+                  {mode === 'login' && (
+                    <span onClick={handleForgotPassword}
+                      style={{ fontSize: '11px', color: 'var(--soft)', cursor: 'pointer', textDecoration: 'underline' }}>
+                      ¿Olvidaste tu contraseña?
+                    </span>
+                  )}
+                </div>
                 <div style={{ position: 'relative' }}>
                   <input name="password" type={showPw ? 'text' : 'password'} placeholder="Mínimo 8 caracteres" onChange={handleChange}
                     style={{ ...inputStyle, paddingRight: '44px' }}
