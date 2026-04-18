@@ -1,12 +1,16 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { db } from '../config/firebase';
 import { doc, setDoc } from 'firebase/firestore';
 import { getAuth, sendPasswordResetEmail } from 'firebase/auth';
 
 const Auth = () => {
-  const [mode, setMode] = useState('login');
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const modeParam = params.get('mode');
+
+  const [mode, setMode] = useState(modeParam === 'signup' ? 'signup' : 'login');
   const [formData, setFormData] = useState({ email: '', password: '', firstName: '', lastName: '', phone: '' });
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
@@ -17,6 +21,11 @@ const Auth = () => {
   const { signup, login, googleSignIn } = useAuth();
   const navigate = useNavigate();
   const auth = getAuth();
+
+  useEffect(() => {
+    if (modeParam === 'signup') setMode('signup');
+    else setMode('login');
+  }, [modeParam]);
 
   const handleChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
 
@@ -101,7 +110,8 @@ const Auth = () => {
     color: 'var(--text)',
     fontFamily: 'var(--font-body)',
     outline: 'none',
-    width: '100%'
+    width: '100%',
+    transition: 'border-color 0.2s'
   };
 
   const labelStyle = {
@@ -111,34 +121,61 @@ const Auth = () => {
     color: 'var(--soft)'
   };
 
-  return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '80px 20px 40px' }}>
+  const navStyle = {
+    position: 'fixed',
+    top: 0, left: 0, right: 0,
+    zIndex: 100,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '18px 32px',
+    borderBottom: '1px solid var(--border)',
+    background: 'rgba(10,10,10,0.92)',
+    backdropFilter: 'blur(12px)'
+  };
 
-      {/* NAV — logo izquierda, volver derecha */}
-      <nav style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 32px', borderBottom: '1px solid var(--border)', background: 'rgba(10,10,10,0.92)', backdropFilter: 'blur(12px)' }}>
-        <a href="/" style={{ fontFamily: 'var(--font-display)', fontSize: '24px', letterSpacing: '0.06em', color: 'var(--gold)', textDecoration: 'none' }}>ENCENDI'O</a>
-        <a href="/" style={{ fontSize: '13px', color: 'var(--soft)', textDecoration: 'none' }}>← Volver</a>
-      </nav>
+  return (
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '100px 20px 40px' }}>
+
+      {/* NAV — logo izquierda, volver derecha, en esquinas separadas */}
+      <div style={navStyle}>
+        <a href="/" style={{ fontFamily: 'var(--font-display)', fontSize: '24px', letterSpacing: '0.06em', color: 'var(--gold)', textDecoration: 'none' }}>
+          ENCENDI'O
+        </a>
+        <a href="/" style={{ fontSize: '13px', color: 'var(--soft)', textDecoration: 'none' }}>
+          ← Volver
+        </a>
+      </div>
 
       <div className="wrap">
 
-        {/* TABS — ocultos en pantalla de éxito */}
+        {/* TABS — ocultos en pantalla de éxito. Entrar primero, Crear cuenta segundo */}
         {!success && (
           <div style={{ display: 'flex', borderBottom: '1px solid var(--border)' }}>
-            {['login', 'signup'].map(t => (
-              <button key={t} onClick={() => { setMode(t); setError(''); setResetSent(false); }}
-                style={{
-                  flex: 1, padding: '14px', fontSize: '12px', fontWeight: 500,
-                  letterSpacing: '0.08em', textTransform: 'uppercase',
-                  background: 'none', border: 'none', cursor: 'pointer',
-                  color: mode === t ? 'var(--gold)' : 'var(--muted)',
-                  borderBottom: mode === t ? '2px solid var(--gold)' : '2px solid transparent',
-                  marginBottom: '-1px', transition: 'all 0.2s',
-                  fontFamily: 'var(--font-body)'
-                }}>
-                {t === 'login' ? 'Entrar' : 'Crear cuenta'}
-              </button>
-            ))}
+            <button
+              onClick={() => { setMode('login'); setError(''); setResetSent(false); }}
+              style={{
+                flex: 1, padding: '14px', fontSize: '12px', fontWeight: 500,
+                letterSpacing: '0.08em', textTransform: 'uppercase',
+                background: 'none', border: 'none', cursor: 'pointer',
+                color: mode === 'login' ? 'var(--gold)' : 'var(--muted)',
+                borderBottom: mode === 'login' ? '2px solid var(--gold)' : '2px solid transparent',
+                marginBottom: '-1px', transition: 'all 0.2s', fontFamily: 'var(--font-body)'
+              }}>
+              Entrar
+            </button>
+            <button
+              onClick={() => { setMode('signup'); setError(''); setResetSent(false); }}
+              style={{
+                flex: 1, padding: '14px', fontSize: '12px', fontWeight: 500,
+                letterSpacing: '0.08em', textTransform: 'uppercase',
+                background: 'none', border: 'none', cursor: 'pointer',
+                color: mode === 'signup' ? 'var(--gold)' : 'var(--muted)',
+                borderBottom: mode === 'signup' ? '2px solid var(--gold)' : '2px solid transparent',
+                marginBottom: '-1px', transition: 'all 0.2s', fontFamily: 'var(--font-body)'
+              }}>
+              Crear cuenta
+            </button>
           </div>
         )}
 
@@ -180,6 +217,7 @@ const Auth = () => {
                 </div>
               )}
 
+              {/* CAMPOS SIGNUP */}
               {mode === 'signup' && (
                 <div style={{ display: 'flex', gap: '12px' }}>
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -197,6 +235,7 @@ const Auth = () => {
                 </div>
               )}
 
+              {/* CORREO */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <label style={labelStyle}>Correo electrónico</label>
                 <input name="email" type="email" placeholder="tu@correo.com" onChange={handleChange} style={inputStyle}
@@ -204,6 +243,7 @@ const Auth = () => {
                   onBlur={e => e.target.style.borderColor = 'var(--border2)'} />
               </div>
 
+              {/* TELÉFONO — solo signup */}
               {mode === 'signup' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <label style={labelStyle}>Teléfono</label>
@@ -214,6 +254,7 @@ const Auth = () => {
                 </div>
               )}
 
+              {/* CONTRASEÑA */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <label style={labelStyle}>Contraseña</label>
                 <div style={{ position: 'relative' }}>
@@ -226,16 +267,16 @@ const Auth = () => {
                     {showPw ? '🙈' : '👁'}
                   </button>
                 </div>
-                {/* OLVIDASTE CONTRASEÑA — debajo del campo */}
+                {/* OLVIDASTE CONTRASEÑA — debajo del campo de contraseña */}
                 {mode === 'login' && (
                   <span onClick={handleForgotPassword}
-                    style={{ fontSize: '12px', color: 'var(--soft)', cursor: 'pointer', textDecoration: 'underline', alignSelf: 'flex-end' }}>
+                    style={{ fontSize: '12px', color: 'var(--soft)', cursor: 'pointer', textDecoration: 'underline', alignSelf: 'flex-end', marginTop: '2px' }}>
                     ¿Olvidaste tu contraseña?
                   </span>
                 )}
               </div>
 
-              {/* BOTÓN PRINCIPAL — arriba del de Google */}
+              {/* BOTÓN PRINCIPAL — SIEMPRE ARRIBA */}
               <button onClick={handleSubmit} disabled={loading}
                 style={{
                   background: isReady ? 'var(--gold)' : 'var(--surface2)',
@@ -251,13 +292,14 @@ const Auth = () => {
                 {loading ? 'Cargando...' : mode === 'signup' ? 'Crear cuenta' : 'Entrar'}
               </button>
 
+              {/* DIVIDER */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 <div style={{ flex: 1, height: '1px', background: 'var(--border)' }} />
                 <span style={{ fontSize: '11px', color: 'var(--muted)' }}>o continúa con</span>
                 <div style={{ flex: 1, height: '1px', background: 'var(--border)' }} />
               </div>
 
-              {/* BOTÓN GOOGLE — debajo */}
+              {/* GOOGLE — SIEMPRE ABAJO */}
               <button onClick={handleGoogle}
                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', background: 'var(--surface2)', border: '1px solid var(--border2)', borderRadius: '4px', padding: '13px', fontSize: '14px', color: 'var(--text)', fontFamily: 'var(--font-body)', cursor: 'pointer', width: '100%', transition: 'border-color 0.2s' }}
                 onMouseOver={e => e.currentTarget.style.borderColor = 'var(--gold)'}
