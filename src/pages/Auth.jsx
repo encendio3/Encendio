@@ -3,7 +3,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../config/firebase';
 import { doc, setDoc } from 'firebase/firestore';
-import { Check, Mail, Lock, User, Phone, AlertCircle } from 'lucide-react';
 
 const Auth = () => {
   const [mode, setMode] = useState('signup');
@@ -11,27 +10,35 @@ const Auth = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [showPw, setShowPw] = useState(false);
 
   const { signup, login, googleSignIn } = useAuth();
   const navigate = useNavigate();
 
   const handleChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
 
+  const isReady = mode === 'signup'
+    ? formData.firstName && formData.email.includes('@') && formData.phone.length >= 10 && formData.password.length >= 8
+    : formData.email.includes('@') && formData.password.length >= 6;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!isReady) return;
     setError('');
     setLoading(true);
-
     try {
       if (mode === 'signup') {
         const { user } = await signup(formData.email, formData.password);
-        await setDoc(doc(db, 'users', user.uid), {
-          firstName: formData.firstName,
-          lastName: formData.lastName,
-          phone: formData.phone,
-          email: formData.email,
-          status: 'incomplete',
-          createdAt: new Date().toISOString()
+        await setDoc(doc(db, 'usuarios', user.uid), {
+          nombre: formData.firstName,
+          apellido: formData.lastName,
+          nombreCompleto: `${formData.firstName} ${formData.lastName}`,
+          correo: formData.email,
+          telefono: formData.phone,
+          verificado: false,
+          puntosEncendidos: 0,
+          perfilCompleto: false,
+          creadoEn: new Date().toISOString()
         });
         setSuccess(true);
       } else {
@@ -39,77 +46,207 @@ const Auth = () => {
         navigate('/');
       }
     } catch (err) {
-      console.error(err);
-      setError(err.message.includes('auth/email-already-in-use') ? 'Este correo ya está registrado.' : 'Hubo un error. Verifica tus datos.');
+      if (err.code === 'auth/email-already-in-use') setError('Este correo ya tiene una cuenta. Usa "Entrar".');
+      else if (err.code === 'auth/weak-password') setError('La contraseña debe tener al menos 6 caracteres.');
+      else if (err.code === 'auth/invalid-credential') setError('Correo o contraseña incorrectos.');
+      else setError('Ocurrió un error. Intenta de nuevo.');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleGoogleAuth = async () => {
+  const handleGoogle = async () => {
     try {
-      await googleSignIn();
-      navigate('/');
+      const result = await googleSignIn();
+      await setDoc(doc(db, 'usuarios', result.user.uid), {
+        nombreCompleto: result.user.displayName,
+        correo: result.user.email,
+        foto: result.user.photoURL,
+        verificado: true,
+        puntosEncendidos: 0,
+        perfilCompleto: false,
+        creadoEn: new Date().toISOString()
+      }, { merge: true });
+      navigate('/mision');
     } catch (err) {
       setError('Error al conectar con Google.');
     }
   };
 
+  const inputStyle = {
+    background: 'var(--surface2)',
+    border: '1px solid var(--border2)',
+    borderRadius: '4px',
+    padding: '13px 16px',
+    fontSize: '14px',
+    color: 'var(--text)',
+    fontFamily: 'var(--font-body)',
+    outline: 'none',
+    width: '100%'
+  };
+
+  const labelStyle = {
+    fontSize: '11px',
+    letterSpacing: '0.1em',
+    textTransform: 'uppercase',
+    color: 'var(--soft)'
+  };
+
+  const fieldGroup = {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '6px'
+  };
+
   return (
-    <div className="min-h-screen bg-black flex flex-col items-center justify-center p-4">
-      <div className="absolute top-8 left-8">
-        <h1 className="text-yellow-500 font-bold text-2xl tracking-tighter">ENCENDI'O</h1>
-      </div>
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '80px 20px 40px' }}>
 
-      <div className="w-full max-w-md bg-[#121212] border border-gray-800 rounded-2xl shadow-2xl overflow-hidden transition-all duration-500">
-        
-        {!success && (
-          <div className="flex border-b border-gray-800">
-            <button onClick={() => { setMode('signup'); setError(''); }} className={`flex-1 py-5 text-xs font-black tracking-widest transition-all ${mode === 'signup' ? 'text-yellow-500 border-b-2 border-yellow-500 bg-yellow-500/5' : 'text-gray-500 hover:text-gray-300'}`}>CREAR CUENTA</button>
-            <button onClick={() => { setMode('login'); setError(''); }} className={`flex-1 py-5 text-xs font-black tracking-widest transition-all ${mode === 'login' ? 'text-yellow-500 border-b-2 border-yellow-500 bg-yellow-500/5' : 'text-gray-500 hover:text-gray-300'}`}>ENTRAR</button>
-          </div>
-        )}
-
-        <div className="p-8">
-          {success ? (
-            <div className="text-center py-6 animate-in fade-in zoom-in duration-500">
-              <div className="bg-green-500/20 w-20 h-20 rounded-2xl flex items-center justify-center mx-auto mb-8 border border-green-500/30">
-                <Check className="text-green-500 w-10 h-10" />
-              </div>
-              <h2 className="text-3xl font-black text-white mb-3">¡YA ERES PARTE!</h2>
-              <p className="text-gray-400 mb-10 leading-relaxed px-4">Tu cuenta ha sido creada con éxito. Antes de encender el mapa, <span className="text-yellow-500 font-semibold">queremos conocer tu visión.</span></p>
-              <button onClick={() => navigate('/mision')} className="w-full bg-yellow-500 hover:bg-yellow-600 text-black py-5 rounded-xl font-black text-sm tracking-widest shadow-lg shadow-yellow-500/10 transition-all transform hover:scale-[1.02] flex items-center justify-center gap-2">COMPLETAR MI PERFIL →</button>
-            </div>
-          ) : (
-            <>
-              <div className="mb-8">
-                <p className="text-yellow-500 text-xs font-bold tracking-widest mb-2 uppercase">Únete a Encendi'o</p>
-                <h2 className="text-3xl font-black text-white">{mode === 'signup' ? 'CREA TU CUENTA' : 'BIENVENIDO'}</h2>
-                <p className="text-gray-500 mt-2 text-sm leading-relaxed">{mode === 'signup' ? 'Regístrate para encender el mapa y conectar con tu gente.' : 'Ingresa tus credenciales para continuar.'}</p>
-              </div>
-
-              {error && <div className="bg-red-500/10 border border-red-500/20 p-4 rounded-xl mb-6 flex items-center gap-3 text-red-400 text-sm"><AlertCircle className="w-5 h-5 flex-shrink-0" />{error}</div>}
-
-              <form onSubmit={handleSubmit} className="space-y-4">
-                {mode === 'signup' && (
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="relative"><User className="absolute left-4 top-4 w-4 h-4 text-gray-500" /><input name="firstName" placeholder="Nombre" required className="w-full bg-[#1a1a1a] border border-gray-800 rounded-xl py-3.5 pl-11 pr-4 text-white focus:border-yellow-500 outline-none" onChange={handleChange} /></div>
-                    <div className="relative"><input name="lastName" placeholder="Apellido" required className="w-full bg-[#1a1a1a] border border-gray-800 rounded-xl py-3.5 px-4 text-white focus:border-yellow-500 outline-none" onChange={handleChange} /></div>
-                  </div>
-                )}
-                <div className="relative"><Mail className="absolute left-4 top-4 w-4 h-4 text-gray-500" /><input name="email" type="email" placeholder="Correo electrónico" required className="w-full bg-[#1a1a1a] border border-gray-800 rounded-xl py-3.5 pl-11 pr-4 text-white focus:border-yellow-500 outline-none" onChange={handleChange} /></div>
-                {mode === 'signup' && <div className="relative"><Phone className="absolute left-4 top-4 w-4 h-4 text-gray-500" /><input name="phone" type="tel" placeholder="787-000-0000" required className="w-full bg-[#1a1a1a] border border-gray-800 rounded-xl py-3.5 pl-11 pr-4 text-white focus:border-yellow-500 outline-none" onChange={handleChange} /></div>}
-                <div className="relative"><Lock className="absolute left-4 top-4 w-4 h-4 text-gray-500" /><input name="password" type="password" placeholder="Contraseña" required className="w-full bg-[#1a1a1a] border border-gray-800 rounded-xl py-3.5 pl-11 pr-4 text-white focus:border-yellow-500 outline-none" onChange={handleChange} /></div>
-                <button type="submit" disabled={loading} className="w-full bg-yellow-500 hover:bg-yellow-600 disabled:opacity-50 text-black py-4 rounded-xl font-black text-sm tracking-widest mt-4">{loading ? 'CARGANDO...' : (mode === 'signup' ? 'CREAR CUENTA' : 'ENTRAR')}</button>
-              </form>
-
-              <div className="mt-8">
-                <div className="relative flex items-center justify-center mb-6"><div className="border-t border-gray-800 w-full"></div><span className="bg-[#121212] px-4 text-xs text-gray-600 font-bold uppercase tracking-widest">o con Google</span></div>
-                <button onClick={handleGoogleAuth} className="w-full bg-white/5 hover:bg-white/10 text-white border border-gray-800 py-4 rounded-xl font-bold text-sm flex items-center justify-center gap-3"><img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/action/google.svg" alt="Google" className="w-5 h-5" />Continuar con Google</button>
-              </div>
-            </>
-          )}
+      <nav>
+        <a href="/" className="nav-logo">ENCENDI'O</a>
+        <div className="nav-right">
+          <a href="/" className="nav-ig">← Volver</a>
         </div>
+      </nav>
+
+      <div className="wrap">
+
+        {/* TABS */}
+        <div style={{ display: 'flex', borderBottom: '1px solid var(--border)' }}>
+          {['signup', 'login'].map(t => (
+            <button key={t} onClick={() => { setMode(t); setError(''); }}
+              style={{
+                flex: 1, padding: '14px', fontSize: '12px', fontWeight: 500,
+                letterSpacing: '0.08em', textTransform: 'uppercase',
+                background: 'none', border: 'none', cursor: 'pointer',
+                color: mode === t ? 'var(--gold)' : 'var(--muted)',
+                borderBottom: mode === t ? '2px solid var(--gold)' : '2px solid transparent',
+                marginBottom: '-1px', transition: 'all 0.2s',
+                fontFamily: 'var(--font-body)'
+              }}>
+              {t === 'signup' ? 'Crear cuenta' : 'Entrar'}
+            </button>
+          ))}
+        </div>
+
+        {success ? (
+          <div className="success show">
+            <div className="s-icon">✓</div>
+            <div className="s-title">¡Ya eres parte!</div>
+            <p className="s-sub">Tu cuenta está lista. Completa tu perfil para encender el mapa y conectar con tu gente.</p>
+            <button className="s-btn" onClick={() => navigate('/mision')}>Completar mi perfil →</button>
+          </div>
+        ) : (
+          <>
+            <div style={{ padding: '28px 28px 20px', borderBottom: '1px solid var(--border)' }}>
+              <div style={{ fontSize: '10px', letterSpacing: '0.2em', textTransform: 'uppercase', color: 'var(--gold)', marginBottom: '8px' }}>
+                {mode === 'signup' ? "Únete a Encendi'o" : 'Bienvenido de vuelta'}
+              </div>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '36px', letterSpacing: '0.04em', color: 'var(--text)', lineHeight: 1, marginBottom: '8px' }}>
+                {mode === 'signup' ? 'Crea tu cuenta' : 'Entra'}
+              </div>
+              <div style={{ fontSize: '14px', color: 'var(--soft)', fontWeight: 300, lineHeight: 1.5 }}>
+                {mode === 'signup' ? 'Regístrate para encender el mapa y conectar con tu gente.' : 'Accede a tu cuenta para encender el mapa.'}
+              </div>
+            </div>
+
+            <div style={{ padding: '24px 28px 28px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+
+              {error && (
+                <div style={{ background: 'rgba(226,75,74,0.1)', border: '1px solid rgba(226,75,74,0.3)', borderRadius: '4px', padding: '12px 14px', fontSize: '13px', color: '#e24b4a' }}>
+                  {error}
+                </div>
+              )}
+
+              {mode === 'signup' && (
+                <div style={{ display: 'flex', gap: '12px' }}>
+                  <div style={{ ...fieldGroup, flex: 1 }}>
+                    <label style={labelStyle}>Nombre</label>
+                    <input name="firstName" placeholder="Francisco" onChange={handleChange} style={inputStyle}
+                      onFocus={e => e.target.style.borderColor = 'rgba(245,200,66,0.5)'}
+                      onBlur={e => e.target.style.borderColor = 'var(--border2)'} />
+                  </div>
+                  <div style={{ ...fieldGroup, flex: 1 }}>
+                    <label style={labelStyle}>Apellido</label>
+                    <input name="lastName" placeholder="Pérez" onChange={handleChange} style={inputStyle}
+                      onFocus={e => e.target.style.borderColor = 'rgba(245,200,66,0.5)'}
+                      onBlur={e => e.target.style.borderColor = 'var(--border2)'} />
+                  </div>
+                </div>
+              )}
+
+              <div style={fieldGroup}>
+                <label style={labelStyle}>Correo electrónico</label>
+                <input name="email" type="email" placeholder="tu@correo.com" onChange={handleChange} style={inputStyle}
+                  onFocus={e => e.target.style.borderColor = 'rgba(245,200,66,0.5)'}
+                  onBlur={e => e.target.style.borderColor = 'var(--border2)'} />
+              </div>
+
+              {mode === 'signup' && (
+                <div style={fieldGroup}>
+                  <label style={labelStyle}>Teléfono</label>
+                  <input name="phone" type="tel" placeholder="787-000-0000" onChange={handleChange} style={inputStyle}
+                    onFocus={e => e.target.style.borderColor = 'rgba(245,200,66,0.5)'}
+                    onBlur={e => e.target.style.borderColor = 'var(--border2)'} />
+                  <span style={{ fontSize: '11px', color: 'var(--muted)' }}>Para añadirte al grupo de Encendi'o. No spam.</span>
+                </div>
+              )}
+
+              <div style={fieldGroup}>
+                <label style={labelStyle}>Contraseña</label>
+                <div style={{ position: 'relative' }}>
+                  <input name="password" type={showPw ? 'text' : 'password'} placeholder="Mínimo 8 caracteres" onChange={handleChange}
+                    style={{ ...inputStyle, paddingRight: '44px' }}
+                    onFocus={e => e.target.style.borderColor = 'rgba(245,200,66,0.5)'}
+                    onBlur={e => e.target.style.borderColor = 'var(--border2)'} />
+                  <button onClick={() => setShowPw(!showPw)}
+                    style={{ position: 'absolute', right: '14px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--soft)', cursor: 'pointer', fontSize: '14px', padding: '4px' }}>
+                    {showPw ? '🙈' : '👁'}
+                  </button>
+                </div>
+              </div>
+
+              {/* GOOGLE */}
+              <button onClick={handleGoogle}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', background: 'var(--surface2)', border: '1px solid var(--border2)', borderRadius: '4px', padding: '13px', fontSize: '14px', color: 'var(--text)', fontFamily: 'var(--font-body)', cursor: 'pointer', width: '100%', transition: 'border-color 0.2s' }}
+                onMouseOver={e => e.currentTarget.style.borderColor = 'var(--gold)'}
+                onMouseOut={e => e.currentTarget.style.borderColor = 'var(--border2)'}>
+                <svg width="18" height="18" viewBox="0 0 24 24">
+                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+                </svg>
+                Continuar con Google
+              </button>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ flex: 1, height: '1px', background: 'var(--border)' }} />
+                <span style={{ fontSize: '11px', color: 'var(--muted)' }}>o con correo</span>
+                <div style={{ flex: 1, height: '1px', background: 'var(--border)' }} />
+              </div>
+
+              {/* BOTÓN PRINCIPAL */}
+              <button onClick={handleSubmit} disabled={loading}
+                style={{
+                  background: isReady ? 'var(--gold)' : 'var(--surface2)',
+                  color: isReady ? '#0a0a0a' : 'var(--muted)',
+                  border: isReady ? '1px solid var(--gold)' : '1px solid var(--border2)',
+                  borderRadius: '4px', padding: '14px',
+                  fontSize: '14px', fontWeight: 500,
+                  letterSpacing: '0.06em', textTransform: 'uppercase',
+                  cursor: isReady ? 'pointer' : 'default',
+                  fontFamily: 'var(--font-body)', transition: 'all 0.2s',
+                  opacity: loading ? 0.7 : 1
+                }}>
+                {loading ? 'Cargando...' : mode === 'signup' ? 'Crear cuenta' : 'Entrar'}
+              </button>
+
+              <div style={{ fontSize: '11px', color: 'var(--muted)', textAlign: 'center', lineHeight: 1.5 }}>
+                Al registrarte aceptas nuestros términos de uso y política de privacidad.
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
