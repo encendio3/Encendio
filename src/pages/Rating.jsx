@@ -29,11 +29,23 @@ const CATS = [
 
 const NIVELES = { 5: 'Encendío', 4: 'Prendío', 3: 'Tibio', 2: 'Flojo', 1: 'Apagao' };
 
-// step: 'location' | 'tipo' | 'rating' | 'done'
-export default function Rating({ onClose, onSubmitted, zona }) {
+// Detectar zona de PR basado en coordenadas del lugar
+const detectarZona = (lat, lng) => {
+  if (!lat || !lng) return 'Zona Metro';
+  if (lat < 18.10) return 'Zona Sur';
+  if (lng < -67.00) return 'Zona Noroeste';
+  if (lng < -66.85) return 'Zona Oeste';
+  if (lng > -65.90) return 'Zona Este';
+  if (lat > 18.20 && lat < 18.35 && lng > -66.80 && lng < -66.50) return 'Zona Centro';
+  if (lat > 18.25 && lng > -66.50) return 'Zona Metro';
+  return 'Zona Metro';
+};
+
+export default function Rating({ onClose, onSubmitted }) {
   const [step, setStep] = useState('location');
   const [placeName, setPlaceName] = useState('');
   const [placeId, setPlaceId] = useState('');
+  const [placeZona, setPlaceZona] = useState('');
   const [lugares, setLugares] = useState([]);
   const [buscando, setBuscando] = useState(false);
   const [tipo, setTipo] = useState('');
@@ -45,7 +57,6 @@ export default function Rating({ onClose, onSubmitted, zona }) {
   const cat = CATS[cur];
   const s = sel[cat?.key];
 
-  // Buscar lugares cercanos via geolocalización
   const detectarUbicacion = () => {
     setBuscando(true);
     if (!navigator.geolocation) {
@@ -61,35 +72,71 @@ export default function Rating({ onClose, onSubmitted, zona }) {
     });
   };
 
-  const buscarLugaresCercanos = (lat, lng) => {
-    if (!window.google) { setBuscando(false); return; }
-    const latLng = new window.google.maps.LatLng(lat, lng);
-    const map = new window.google.maps.Map(document.createElement('div'));
-    const service = new window.google.maps.places.PlacesService(map);
-    service.nearbySearch({ location: latLng, radius: '500', openNow: true }, (results, status) => {
+  const buscarLugaresCercanos = async (lat, lng) => {
+    try {
+      const { Place, SearchNearbyRankPreference } = await window.google.maps.importLibrary("places");
+      const request = {
+        fields: ["id", "displayName", "formattedAddress", "location"],
+        locationRestriction: { center: { lat, lng }, radius: 500 },
+        rankPreference: SearchNearbyRankPreference.POPULARITY,
+        maxResultCount: 10,
+      };
+      const { places } = await Place.searchNearby(request);
       setBuscando(false);
-      if (status === window.google.maps.places.PlacesServiceStatus.OK && results) {
-        setLugares(results.slice(0, 10).map(r => ({ id: r.place_id, name: r.name, address: r.vicinity })));
+      if (places && places.length > 0) {
+        setLugares(places.map(p => ({
+          id: p.id,
+          name: p.displayName,
+          address: p.formattedAddress || '',
+          lat: p.location?.lat(),
+          lng: p.location?.lng(),
+        })));
+      } else {
+        setLugares([]);
       }
-    });
+    } catch (e) {
+      console.error(e);
+      setBuscando(false);
+      alert('No pudimos encontrar lugares cercanos.');
+    }
   };
 
-  const buscarManual = () => {
-    if (!busqueda.trim() || !window.google) return;
+  const buscarManual = async () => {
+    if (!busqueda.trim()) return;
     setBuscando(true);
-    const map = new window.google.maps.Map(document.createElement('div'));
-    const service = new window.google.maps.places.PlacesService(map);
-    service.textSearch({ query: busqueda + ' Puerto Rico' }, (results, status) => {
+    try {
+      const { Place } = await window.google.maps.importLibrary("places");
+      const request = {
+        textQuery: busqueda + ' Puerto Rico',
+        fields: ["id", "displayName", "formattedAddress", "location"],
+        maxResultCount: 8,
+      };
+      const { places } = await Place.searchByText(request);
       setBuscando(false);
-      if (status === window.google.maps.places.PlacesServiceStatus.OK && results) {
-        setLugares(results.slice(0, 8).map(r => ({ id: r.place_id, name: r.name, address: r.formatted_address })));
+      if (places && places.length > 0) {
+        setLugares(places.map(p => ({
+          id: p.id,
+          name: p.displayName,
+          address: p.formattedAddress || '',
+          lat: p.location?.lat(),
+          lng: p.location?.lng(),
+        })));
+      } else {
+        setLugares([]);
       }
-    });
+    } catch (e) {
+      console.error(e);
+      setBuscando(false);
+      alert('Error buscando. Intenta de nuevo.');
+    }
   };
 
+  // Zona detectada automáticamente por coordenadas del lugar
   const seleccionarLugar = (lugar) => {
     setPlaceName(lugar.name);
     setPlaceId(lugar.id);
+    const zona = detectarZona(lugar.lat, lugar.lng);
+    setPlaceZona(zona);
     setStep('tipo');
   };
 
@@ -111,7 +158,6 @@ export default function Rating({ onClose, onSubmitted, zona }) {
       const ahora = Timestamp.now();
       const expira = Timestamp.fromMillis(Date.now() + 6 * 60 * 60 * 1000);
 
-      // Calcular promedio general
       const vals = Object.values(sel).filter(v => v !== undefined);
       const promedio = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
       const nivel = promedio >= 4.5 ? 'Encendío' : promedio >= 3.5 ? 'Prendío' : promedio >= 2.5 ? 'Tibio' : promedio >= 1.5 ? 'Flojo' : 'Apagao';
@@ -120,7 +166,7 @@ export default function Rating({ onClose, onSubmitted, zona }) {
         placeId,
         placeName,
         tipoLugar: tipo,
-        zona: zona || 'Zona Metro',
+        zona: placeZona || 'Zona Metro',
         userId: user?.uid || 'anonimo',
         ambiente: sel.ambiente || null,
         espacio: sel.espacio || null,
@@ -145,24 +191,15 @@ export default function Rating({ onClose, onSubmitted, zona }) {
   };
 
   const card = {
-    background: 'var(--surface)',
-    border: '1px solid var(--border2)',
-    borderRadius: '12px',
-    width: '100%',
-    maxWidth: '480px',
-    overflow: 'hidden',
-    position: 'relative',
+    background: 'var(--surface)', border: '1px solid var(--border2)', borderRadius: '12px',
+    width: '100%', maxWidth: '480px', overflow: 'hidden', position: 'relative',
   };
 
   const overlay = {
-    position: 'fixed', inset: 0, zIndex: 200,
-    background: 'rgba(0,0,0,0.85)',
-    backdropFilter: 'blur(4px)',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    padding: '20px',
+    position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,0.85)',
+    backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px',
   };
 
-  // DONE
   if (step === 'done') {
     const vals = Object.values(sel).filter(v => v !== undefined);
     const prom = vals.reduce((a, b) => a + b, 0) / vals.length;
@@ -172,7 +209,8 @@ export default function Rating({ onClose, onSubmitted, zona }) {
         <div style={{ ...card, padding: '48px 28px', textAlign: 'center' }} onClick={e => e.stopPropagation()}>
           <div style={{ fontSize: '48px', marginBottom: '16px' }}>✦</div>
           <div style={{ fontFamily: 'var(--font-display)', fontSize: '36px', color: 'var(--gold)', letterSpacing: '0.04em', marginBottom: '8px' }}>¡Encendío!</div>
-          <div style={{ fontSize: '14px', color: 'var(--soft)', marginBottom: '8px' }}><strong style={{ color: 'var(--text)' }}>{placeName}</strong></div>
+          <div style={{ fontSize: '14px', color: 'var(--soft)', marginBottom: '4px' }}><strong style={{ color: 'var(--text)' }}>{placeName}</strong></div>
+          <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '8px' }}>📍 {placeZona}</div>
           <div style={{ fontSize: '20px', fontWeight: 500, color: 'var(--gold)', marginBottom: '24px' }}>{niv}</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'center', marginBottom: '28px' }}>
             {Object.entries(sel).map(([k, v]) => (
@@ -187,7 +225,6 @@ export default function Rating({ onClose, onSubmitted, zona }) {
     );
   }
 
-  // LOCATION
   if (step === 'location') {
     return (
       <div style={overlay} onClick={onClose}>
@@ -234,15 +271,14 @@ export default function Rating({ onClose, onSubmitted, zona }) {
     );
   }
 
-  // TIPO DE LUGAR
   if (step === 'tipo') {
     return (
       <div style={overlay} onClick={onClose}>
         <div style={card} onClick={e => e.stopPropagation()}>
           <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <div style={{ fontFamily: 'var(--font-display)', fontSize: '24px', color: 'var(--gold)', letterSpacing: '0.04em' }}>{placeName}</div>
-              <div style={{ fontSize: '12px', color: 'var(--soft)', marginTop: '2px' }}>¿Qué tipo de lugar es?</div>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '22px', color: 'var(--gold)', letterSpacing: '0.04em' }}>{placeName}</div>
+              <div style={{ fontSize: '12px', color: 'var(--soft)', marginTop: '2px' }}>📍 {placeZona} · ¿Qué tipo de lugar es?</div>
             </div>
             <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--soft)', fontSize: '22px', cursor: 'pointer' }}>×</button>
           </div>
@@ -263,14 +299,13 @@ export default function Rating({ onClose, onSubmitted, zona }) {
     );
   }
 
-  // RATING — 6 categorías
   return (
     <div style={overlay} onClick={onClose}>
       <div style={card} onClick={e => e.stopPropagation()}>
         <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
             <div style={{ fontSize: '15px', fontWeight: 500, color: 'var(--text)' }}>{placeName}</div>
-            <div style={{ fontSize: '11px', color: 'var(--soft)', marginTop: '2px' }}>{TIPOS.find(t => t.key === tipo)?.emoji} {TIPOS.find(t => t.key === tipo)?.label}</div>
+            <div style={{ fontSize: '11px', color: 'var(--soft)', marginTop: '2px' }}>{TIPOS.find(t => t.key === tipo)?.emoji} {TIPOS.find(t => t.key === tipo)?.label} · {placeZona}</div>
           </div>
           <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--soft)', fontSize: '22px', cursor: 'pointer' }}>×</button>
         </div>
