@@ -68,7 +68,7 @@ const MapComponent = ({ preview = false }) => {
     if (!mapInstance.current || !data || data.length === 0) return;
 
     try {
-      const { visualization } = await window.google.maps.importLibrary("visualization");
+      await window.google.maps.importLibrary("visualization");
       const { AdvancedMarkerElement } = await window.google.maps.importLibrary("marker");
       const { InfoWindow } = await window.google.maps.importLibrary("maps");
 
@@ -100,7 +100,7 @@ const MapComponent = ({ preview = false }) => {
         weight: r.promedio,
       }));
 
-      heatmapRef.current = new visualization.HeatmapLayer({
+      heatmapRef.current = new window.google.maps.visualization.HeatmapLayer({
         data: heatmapData,
         map: mapInstance.current,
         radius: 60,
