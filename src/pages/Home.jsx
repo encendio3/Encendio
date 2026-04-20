@@ -103,10 +103,10 @@ const Home = () => {
               </p>
               <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}>
                 <a href="/auth?mode=signup" style={{ display: 'inline-block', background: 'var(--gold)', color: '#0a0a0a', fontSize: '14px', fontWeight: 500, letterSpacing: '0.06em', textTransform: 'uppercase', padding: '13px 32px', borderRadius: '2px', textDecoration: 'none' }}>
-                  Crear cuenta gratis
+                  Crear cuenta
                 </a>
                 <a href="/auth" style={{ display: 'inline-block', background: 'transparent', color: 'var(--text)', fontSize: '14px', fontWeight: 500, letterSpacing: '0.06em', textTransform: 'uppercase', padding: '13px 32px', borderRadius: '2px', textDecoration: 'none', border: '1px solid rgba(255,255,255,0.2)' }}>
-                  Ya tengo cuenta
+                  Tengo cuenta
                 </a>
               </div>
             </div>

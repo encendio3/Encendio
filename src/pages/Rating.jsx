@@ -46,6 +46,8 @@ export default function Rating({ onClose, onSubmitted }) {
   const [placeName, setPlaceName] = useState('');
   const [placeId, setPlaceId] = useState('');
   const [placeZona, setPlaceZona] = useState('');
+  const [placeLat, setPlaceLat] = useState(null);
+  const [placeLng, setPlaceLng] = useState(null);
   const [lugares, setLugares] = useState([]);
   const [buscando, setBuscando] = useState(false);
   const [tipo, setTipo] = useState('');
@@ -135,6 +137,8 @@ export default function Rating({ onClose, onSubmitted }) {
   const seleccionarLugar = (lugar) => {
     setPlaceName(lugar.name);
     setPlaceId(lugar.id);
+    setPlaceLat(lugar.lat || null);
+    setPlaceLng(lugar.lng || null);
     const zona = detectarZona(lugar.lat, lugar.lng);
     setPlaceZona(zona);
     setStep('tipo');
@@ -167,6 +171,8 @@ export default function Rating({ onClose, onSubmitted }) {
         placeName,
         tipoLugar: tipo,
         zona: placeZona || 'Zona Metro',
+        lat: placeLat,
+        lng: placeLng,
         userId: user?.uid || 'anonimo',
         ambiente: sel.ambiente || null,
         espacio: sel.espacio || null,

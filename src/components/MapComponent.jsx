@@ -31,6 +31,8 @@ const MapComponent = ({ preview = false }) => {
   const mapInstance = useRef(null);
   const infowindowRef = useRef(null);
   const marcadoresRef = useRef([]);
+  const heatmapRef = useRef(null);
+  const ratingMarcadoresRef = useRef([]);
   const [filtro, setFiltro] = useState('bar');
   const [zonaIdx, setZonaIdx] = useState(1);
   const [liveCount, setLiveCount] = useState(0);
@@ -38,14 +40,6 @@ const MapComponent = ({ preview = false }) => {
   const [showRating, setShowRating] = useState(false);
 
   const zona = ZONAS[zonaIdx];
-
-  const darkStyle = [
-    { elementType: 'geometry', stylers: [{ color: '#242f3e' }] },
-    { elementType: 'labels.text.stroke', stylers: [{ color: '#242f3e' }] },
-    { elementType: 'labels.text.fill', stylers: [{ color: '#746855' }] },
-    { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#17263c' }] },
-    { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#38414e' }] },
-  ];
 
   const cargarRatings = useCallback(async (zonaLabel) => {
     try {
@@ -62,20 +56,123 @@ const MapComponent = ({ preview = false }) => {
       data.sort((a, b) => b.creadoEn?.toMillis() - a.creadoEn?.toMillis());
       setRatings(data);
       setLiveCount(data.length);
+      return data;
     } catch (e) {
       console.error(e);
+      return [];
+    }
+  }, []);
+
+  // Pintar heatmap + marcadores de ratings en el mapa
+  const pintarRatings = useCallback(async (data) => {
+    if (!mapInstance.current || !data || data.length === 0) return;
+
+    try {
+      const { visualization } = await window.google.maps.importLibrary("visualization");
+      const { AdvancedMarkerElement } = await window.google.maps.importLibrary("marker");
+      const { InfoWindow } = await window.google.maps.importLibrary("maps");
+
+      if (!infowindowRef.current) {
+        infowindowRef.current = new InfoWindow();
+      }
+
+      // Limpiar heatmap y marcadores previos de ratings
+      if (heatmapRef.current) heatmapRef.current.setMap(null);
+      ratingMarcadoresRef.current.forEach(m => m.map = null);
+      ratingMarcadoresRef.current = [];
+
+      // Solo ratings que tienen coordenadas guardadas — agrupar por placeId
+      const byPlace = {};
+      data.forEach(r => {
+        if (!r.lat || !r.lng) return;
+        if (!byPlace[r.placeId]) byPlace[r.placeId] = { ...r, count: 1 };
+        else {
+          byPlace[r.placeId].promedio = (byPlace[r.placeId].promedio + r.promedio) / 2;
+          byPlace[r.placeId].count++;
+        }
+      });
+
+      const places = Object.values(byPlace);
+
+      // Heatmap — peso = promedio (1-5)
+      const heatmapData = places.map(r => ({
+        location: new window.google.maps.LatLng(r.lat, r.lng),
+        weight: r.promedio,
+      }));
+
+      heatmapRef.current = new visualization.HeatmapLayer({
+        data: heatmapData,
+        map: mapInstance.current,
+        radius: 60,
+        opacity: 0.85,
+        gradient: [
+          'rgba(0,0,0,0)',
+          'rgba(80,80,200,0.4)',    // Apagao — azul apagado
+          'rgba(100,120,200,0.6)',  // Flojo
+          'rgba(100,160,255,0.7)', // Tibio — azul claro
+          'rgba(255,140,66,0.85)', // Prendío — naranja
+          'rgba(245,200,66,1)',    // Encendío — dorado
+        ],
+      });
+
+      // Marcadores encima del heatmap con nivel y nombre
+      places.forEach(r => {
+        const nivel = r.promedio >= 4.5 ? 'Encendío' : r.promedio >= 3.5 ? 'Prendío' : r.promedio >= 2.5 ? 'Tibio' : r.promedio >= 1.5 ? 'Flojo' : 'Apagao';
+        const color = NIVEL_COLORS[nivel] || '#F5C842';
+
+        const pin = document.createElement('div');
+        pin.style.cssText = `
+          display:flex; flex-direction:column; align-items:center; gap:2px; cursor:pointer;
+        `;
+        pin.innerHTML = `
+          <div style="
+            background:${color}; color:#0a0a0a; font-weight:700; font-size:11px;
+            padding:4px 8px; border-radius:20px; white-space:nowrap;
+            box-shadow:0 2px 8px rgba(0,0,0,0.5); letter-spacing:0.02em;
+            font-family:'DM Sans',sans-serif;
+          ">${r.promedio.toFixed(1)} ${nivel}</div>
+          <div style="width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:6px solid ${color};"></div>
+        `;
+
+        const marker = new AdvancedMarkerElement({
+          map: mapInstance.current,
+          position: { lat: r.lat, lng: r.lng },
+          content: pin,
+          title: r.placeName,
+        });
+
+        marker.addListener('gmp-click', () => {
+          const tipoLabel = r.tipoLugar === 'barra' ? '🍺 Barra' : r.tipoLugar === 'disco' ? '🪩 Disco' : r.tipoLugar === 'chinchorro' ? '🍗 Chinchorro' : r.tipoLugar === 'musica_en_vivo' ? '🎵 Música en vivo' : r.tipoLugar === 'restaurante' ? '🍽️ Restaurante' : '🎉 Evento';
+          infowindowRef.current.setContent(`
+            <div style="font-family:'DM Sans',sans-serif;padding:8px 10px;min-width:140px;">
+              <div style="font-weight:700;font-size:14px;margin-bottom:4px;">${r.placeName}</div>
+              <div style="font-size:12px;color:#666;margin-bottom:6px;">${tipoLabel}</div>
+              <div style="font-size:13px;font-weight:600;color:${color};">${nivel} · ${r.promedio.toFixed(1)}</div>
+              ${r.count > 1 ? `<div style="font-size:11px;color:#999;margin-top:2px;">${r.count} ratings</div>` : ''}
+            </div>
+          `);
+          infowindowRef.current.open(mapInstance.current, marker);
+        });
+
+        ratingMarcadoresRef.current.push(marker);
+      });
+
+    } catch (e) {
+      console.error('Error pintando ratings:', e);
     }
   }, []);
 
   useEffect(() => {
-    cargarRatings(zona.label);
-  }, [zonaIdx, cargarRatings]);
+    cargarRatings(zona.label).then(data => {
+      if (mapInstance.current) pintarRatings(data);
+    });
+  }, [zonaIdx, cargarRatings, pintarRatings]);
 
-  // ✅ Places API (New) — nearbySearch
+  // Places API (New) — marcadores de lugares de Google
   const buscarLugares = async (lat, lng, tipo) => {
     if (!mapInstance.current) return;
 
-    marcadoresRef.current.forEach(m => m.setMap(null));
+    marcadoresRef.current.forEach(m => m.map = null);
     marcadoresRef.current = [];
 
     try {
@@ -88,18 +185,6 @@ const MapComponent = ({ preview = false }) => {
         chinchorro: ['restaurant', 'bar'],
       };
 
-      const request = {
-        fields: ["id", "displayName", "location"],
-        locationRestriction: {
-          center: { lat, lng },
-          radius: 5000,
-        },
-        includedTypes: tipoMap[tipo] || ['bar'],
-        rankPreference: SearchNearbyRankPreference.POPULARITY,
-        maxResultCount: 20,
-      };
-
-      // chinchorro: buscar por keyword via textSearch
       let places = [];
       if (tipo === 'chinchorro') {
         const { places: p } = await Place.searchByText({
@@ -110,7 +195,13 @@ const MapComponent = ({ preview = false }) => {
         });
         places = p || [];
       } else {
-        const { places: p } = await Place.searchNearby(request);
+        const { places: p } = await Place.searchNearby({
+          fields: ["id", "displayName", "location"],
+          locationRestriction: { center: { lat, lng }, radius: 5000 },
+          includedTypes: tipoMap[tipo] || ['bar'],
+          rankPreference: SearchNearbyRankPreference.POPULARITY,
+          maxResultCount: 20,
+        });
         places = p || [];
       }
 
@@ -123,16 +214,16 @@ const MapComponent = ({ preview = false }) => {
         if (!place.location) return;
 
         const pin = document.createElement('div');
-        pin.style.cssText = 'width:14px;height:14px;border-radius:50%;background:#F5C842;border:2px solid #ff7b00;cursor:pointer;';
+        pin.style.cssText = 'width:10px;height:10px;border-radius:50%;background:#F5C842;border:2px solid #ff7b00;cursor:pointer;opacity:0.6;';
 
         const marker = new AdvancedMarkerElement({
           map: mapInstance.current,
           position: place.location,
-          title: place.displayName,
           content: pin,
+          title: place.displayName,
         });
 
-        marker.addListener('click', () => {
+        marker.addListener('gmp-click', () => {
           infowindowRef.current.setContent(`<div style="color:#000;font-weight:bold;padding:6px 8px;font-family:'DM Sans',sans-serif;font-size:13px;">${place.displayName}</div>`);
           infowindowRef.current.open(mapInstance.current, marker);
         });
@@ -144,7 +235,6 @@ const MapComponent = ({ preview = false }) => {
     }
   };
 
-  // ✅ initMap usando importLibrary (compatible con nuevo loader async)
   const initMap = useCallback(async (lat, lng, zoom) => {
     if (!mapRef.current) return;
     try {
@@ -155,10 +245,13 @@ const MapComponent = ({ preview = false }) => {
         disableDefaultUI: true,
         zoomControl: !preview,
         mapId: 'f3be4cef76fa04d2f1a89b80',
-        // POIs del mapa base se ocultan via Cloud Styling en Google Console
-        // darkStyle se aplica también via Cloud Styling con mapId
       });
-      if (!preview) buscarLugares(lat, lng, 'bar');
+
+      if (!preview) {
+        buscarLugares(lat, lng, 'bar');
+        // Cargar y pintar ratings después de que el mapa esté listo
+        cargarRatings(zona.label).then(data => pintarRatings(data));
+      }
     } catch (e) {
       console.error('Error iniciando mapa:', e);
     }
@@ -166,10 +259,7 @@ const MapComponent = ({ preview = false }) => {
 
   useEffect(() => {
     const tryInit = () => {
-      if (preview) {
-        initMap(18.2208, -66.5901, 9);
-        return;
-      }
+      if (preview) { initMap(18.2208, -66.5901, 9); return; }
       if (navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
           pos => initMap(pos.coords.latitude, pos.coords.longitude, 13),
@@ -180,11 +270,9 @@ const MapComponent = ({ preview = false }) => {
       }
     };
 
-    // El nuevo loader expone importLibrary inmediatamente
     if (window.google?.maps?.importLibrary) {
       tryInit();
     } else {
-      // Esperar a que cargue
       const interval = setInterval(() => {
         if (window.google?.maps?.importLibrary) {
           clearInterval(interval);
@@ -232,9 +320,11 @@ const MapComponent = ({ preview = false }) => {
     <>
       {showRating && (
         <Rating
-          zona={zona.label}
           onClose={() => setShowRating(false)}
-          onSubmitted={() => { setShowRating(false); cargarRatings(zona.label); }}
+          onSubmitted={() => {
+            setShowRating(false);
+            cargarRatings(zona.label).then(data => pintarRatings(data));
+          }}
         />
       )}
 
@@ -279,7 +369,7 @@ const MapComponent = ({ preview = false }) => {
               <div style={{ fontFamily: 'var(--font-display)', fontSize: '20px', letterSpacing: '0.04em', color: 'var(--text)' }}>Lugares calificados</div>
               <div style={{ fontSize: '12px', color: 'var(--soft)', marginTop: '2px' }}>{zona.label} · Últimas 6 horas</div>
             </div>
-            <button onClick={() => cargarRatings(zona.label)}
+            <button onClick={() => cargarRatings(zona.label).then(data => pintarRatings(data))}
               style={{ background: 'none', border: '1px solid var(--border2)', borderRadius: '4px', color: 'var(--soft)', padding: '6px 12px', fontSize: '12px', cursor: 'pointer', fontFamily: 'var(--font-body)' }}>
               ↻ Actualizar
             </button>
