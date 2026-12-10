@@ -26,6 +26,20 @@ const tiempoAtras = (ts) => {
   return `Hace ${hrs}h`;
 };
 
+// "Gente aquí ahora": usuarios distintos con check-in verificado en la última hora
+const VENTANA_PRESENCIA_MS = 60 * 60 * 1000;
+const calcularPresencia = (data) => {
+  const limite = Date.now() - VENTANA_PRESENCIA_MS;
+  const porLugar = {};
+  data.forEach(r => {
+    if (!r.verificado || !r.creadoEn || r.creadoEn.toMillis() < limite) return;
+    (porLugar[r.placeId] ||= new Set()).add(r.userId);
+  });
+  const res = {};
+  Object.entries(porLugar).forEach(([id, set]) => { res[id] = set.size; });
+  return res;
+};
+
 const MapComponent = ({ preview = false }) => {
   const mapRef = useRef(null);
   const mapInstance = useRef(null);
@@ -38,6 +52,7 @@ const MapComponent = ({ preview = false }) => {
   const [liveCount, setLiveCount] = useState(0);
   const [ratings, setRatings] = useState([]);
   const [showRating, setShowRating] = useState(false);
+  const [presencia, setPresencia] = useState({});
 
   const zona = ZONAS[zonaIdx];
 
@@ -56,6 +71,7 @@ const MapComponent = ({ preview = false }) => {
       data.sort((a, b) => b.creadoEn?.toMillis() - a.creadoEn?.toMillis());
       setRatings(data);
       setLiveCount(data.length);
+      setPresencia(calcularPresencia(data));
       return data;
     } catch (e) {
       console.error(e);
@@ -85,19 +101,23 @@ const MapComponent = ({ preview = false }) => {
       const byPlace = {};
       data.forEach(r => {
         if (!r.lat || !r.lng) return;
-        if (!byPlace[r.placeId]) byPlace[r.placeId] = { ...r, count: 1 };
+        if (!byPlace[r.placeId]) byPlace[r.placeId] = { ...r, suma: r.promedio, count: 1 };
         else {
-          byPlace[r.placeId].promedio = (byPlace[r.placeId].promedio + r.promedio) / 2;
+          byPlace[r.placeId].suma += r.promedio;
           byPlace[r.placeId].count++;
         }
       });
-
-      const places = Object.values(byPlace);
+      const aquiAhora = calcularPresencia(data);
+      const places = Object.values(byPlace).map(p => ({
+        ...p,
+        promedio: p.suma / p.count,
+        aqui: aquiAhora[p.placeId] || 0,
+      }));
 
       // Heatmap — peso = promedio (1-5)
       const heatmapData = places.map(r => ({
         location: new window.google.maps.LatLng(r.lat, r.lng),
-        weight: r.promedio,
+        weight: r.promedio * (1 + Math.min(r.aqui, 20) / 10), // más gente aquí = más calor
       }));
 
       heatmapRef.current = new window.google.maps.visualization.HeatmapLayer({
@@ -130,7 +150,7 @@ const MapComponent = ({ preview = false }) => {
             padding:4px 8px; border-radius:20px; white-space:nowrap;
             box-shadow:0 2px 8px rgba(0,0,0,0.5); letter-spacing:0.02em;
             font-family:'DM Sans',sans-serif;
-          ">${r.promedio.toFixed(1)} ${nivel}</div>
+          ">${r.promedio.toFixed(1)} ${nivel}${r.aqui > 0 ? ` · ${r.aqui} aquí` : ''}</div>
           <div style="width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:6px solid ${color};"></div>
         `;
 
@@ -148,6 +168,7 @@ const MapComponent = ({ preview = false }) => {
               <div style="font-weight:700;font-size:14px;margin-bottom:4px;">${r.placeName}</div>
               <div style="font-size:12px;color:#666;margin-bottom:6px;">${tipoLabel}</div>
               <div style="font-size:13px;font-weight:600;color:${color};">${nivel} · ${r.promedio.toFixed(1)}</div>
+              ${r.aqui > 0 ? `<div style="font-size:12px;font-weight:600;color:#333;margin-top:4px;">${r.aqui} ${r.aqui === 1 ? 'persona' : 'personas'} aquí ahora</div>` : ''}
               ${r.count > 1 ? `<div style="font-size:11px;color:#999;margin-top:2px;">${r.count} ratings</div>` : ''}
             </div>
           `);
@@ -392,6 +413,11 @@ const MapComponent = ({ preview = false }) => {
                   <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
                       <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text)' }}>{r.placeName}</span>
+                      {presencia[r.placeId] > 0 && (
+                        <span style={{ fontSize: '11px', fontWeight: 600, color: '#0a0a0a', background: 'var(--gold)', borderRadius: '20px', padding: '2px 10px' }}>
+                          {presencia[r.placeId]} aquí ahora
+                        </span>
+                      )}
                       {r.tipoLugar && (
                         <span style={{ fontSize: '11px', color: 'var(--soft)', background: 'var(--surface2)', border: '1px solid var(--border2)', borderRadius: '20px', padding: '2px 10px' }}>
                           {r.tipoLugar === 'barra' ? '🍺 Barra' : r.tipoLugar === 'disco' ? '🪩 Disco' : r.tipoLugar === 'chinchorro' ? '🍗 Chinchorro' : r.tipoLugar === 'musica_en_vivo' ? '🎵 Música en vivo' : r.tipoLugar === 'restaurante' ? '🍽️ Restaurante' : '🎉 Evento'}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { db } from '../config/firebase';
-import { collection, addDoc, Timestamp } from 'firebase/firestore';
+import { collection, addDoc, Timestamp, query, where, getDocs } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
 
 const TIPOS = [
@@ -41,6 +41,32 @@ const detectarZona = (lat, lng) => {
   return 'Zona Metro';
 };
 
+// ── Check-in verificado por GPS ──────────────────────────────
+const RADIO_MAX_M = 150;          // hay que estar a ≤150 m del lugar
+const HORAS_ENTRE_RATINGS = 3;    // un rating por lugar cada 3 h por usuario
+
+// Distancia en metros entre dos coordenadas (fórmula de Haversine)
+const distanciaMetros = (lat1, lng1, lat2, lng2) => {
+  const R = 6371000;
+  const rad = (g) => (g * Math.PI) / 180;
+  const dLat = rad(lat2 - lat1);
+  const dLng = rad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+};
+
+// Pide la posición actual con alta precisión (sin usar caché)
+const obtenerPosicion = () => new Promise((resolve, reject) => {
+  if (!navigator.geolocation) return reject(new Error('sin-gps'));
+  navigator.geolocation.getCurrentPosition(resolve, reject, {
+    enableHighAccuracy: true,
+    timeout: 15000,
+    maximumAge: 0,
+  });
+});
+
+const formatoDistancia = (m) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
+
 export default function Rating({ onClose, onSubmitted }) {
   const [step, setStep] = useState('location');
   const [placeName, setPlaceName] = useState('');
@@ -55,6 +81,9 @@ export default function Rating({ onClose, onSubmitted }) {
   const [sel, setSel] = useState({});
   const [saving, setSaving] = useState(false);
   const [busqueda, setBusqueda] = useState('');
+  const [verificando, setVerificando] = useState(null); // id del lugar que se está verificando
+  const [errorVerif, setErrorVerif] = useState('');
+  const [distancia, setDistancia] = useState(null);
 
   const cat = CATS[cur];
   const s = sel[cat?.key];
@@ -133,15 +162,69 @@ export default function Rating({ onClose, onSubmitted }) {
     }
   };
 
-  // Zona detectada automáticamente por coordenadas del lugar
-  const seleccionarLugar = (lugar) => {
-    setPlaceName(lugar.name);
-    setPlaceId(lugar.id);
-    setPlaceLat(lugar.lat || null);
-    setPlaceLng(lugar.lng || null);
-    const zona = detectarZona(lugar.lat, lugar.lng);
-    setPlaceZona(zona);
-    setStep('tipo');
+  // Al escoger un lugar: verificar con GPS que el usuario está ahí
+  // y que no lo calificó hace poco. Solo entonces sigue al rating.
+  const seleccionarLugar = async (lugar) => {
+    setErrorVerif('');
+    if (!lugar.lat || !lugar.lng) {
+      setErrorVerif('No tenemos la ubicación de este lugar. Prueba con otro resultado.');
+      return;
+    }
+    setVerificando(lugar.id);
+    try {
+      // 1) ¿Dónde está el usuario ahora mismo?
+      let pos;
+      try {
+        pos = await obtenerPosicion();
+      } catch (e) {
+        setErrorVerif(e?.code === 1
+          ? 'Para encender un punto tienes que permitir la ubicación. Actívala en tu navegador y vuelve a intentar.'
+          : 'No pudimos leer tu GPS. Sal a un sitio con mejor señal y vuelve a intentar.');
+        return;
+      }
+      const { latitude, longitude, accuracy } = pos.coords;
+      const dist = distanciaMetros(latitude, longitude, lugar.lat, lugar.lng);
+      // Se perdona hasta 100 m de imprecisión del GPS dentro de edificios
+      const margen = Math.min(accuracy || 0, 100);
+      if (dist > RADIO_MAX_M + margen) {
+        setErrorVerif(`Estás a ${formatoDistancia(dist)} de ${lugar.name}. Solo puedes encender un punto cuando estás en el lugar.`);
+        return;
+      }
+
+      // 2) ¿Ya lo calificó en las últimas horas?
+      const user = getAuth().currentUser;
+      if (user) {
+        const snap = await getDocs(query(
+          collection(db, 'ratings'),
+          where('userId', '==', user.uid),
+          where('placeId', '==', lugar.id),
+        ));
+        const limite = Date.now() - HORAS_ENTRE_RATINGS * 3600000;
+        const reciente = snap.docs
+          .map(d => d.data().creadoEn?.toMillis() || 0)
+          .find(t => t > limite);
+        if (reciente) {
+          const minsFaltan = Math.ceil((reciente + HORAS_ENTRE_RATINGS * 3600000 - Date.now()) / 60000);
+          const espera = minsFaltan >= 60 ? `${Math.floor(minsFaltan / 60)} h ${minsFaltan % 60} min` : `${minsFaltan} min`;
+          setErrorVerif(`Ya encendiste ${lugar.name} hace poco. Podrás calificarlo otra vez en ${espera}.`);
+          return;
+        }
+      }
+
+      // 3) Todo bien: seguimos
+      setDistancia(dist);
+      setPlaceName(lugar.name);
+      setPlaceId(lugar.id);
+      setPlaceLat(lugar.lat);
+      setPlaceLng(lugar.lng);
+      setPlaceZona(detectarZona(lugar.lat, lugar.lng));
+      setStep('tipo');
+    } catch (e) {
+      console.error(e);
+      setErrorVerif('Algo falló verificando tu ubicación. Intenta de nuevo.');
+    } finally {
+      setVerificando(null);
+    }
   };
 
   const pick = (l) => setSel({ ...sel, [cat.key]: l });
@@ -174,6 +257,8 @@ export default function Rating({ onClose, onSubmitted }) {
         lat: placeLat,
         lng: placeLng,
         userId: user?.uid || 'anonimo',
+        verificado: true,                          // pasó el check-in por GPS
+        distanciaM: distancia != null ? Math.round(distancia) : null, // solo la distancia, nunca la posición del usuario
         ambiente: sel.ambiente || null,
         espacio: sel.espacio || null,
         musica: sel.musica || null,
@@ -238,7 +323,7 @@ export default function Rating({ onClose, onSubmitted }) {
           <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
               <div style={{ fontFamily: 'var(--font-display)', fontSize: '24px', color: 'var(--gold)', letterSpacing: '0.04em' }}>Encender punto</div>
-              <div style={{ fontSize: '12px', color: 'var(--soft)', marginTop: '2px' }}>¿Dónde estás ahora mismo?</div>
+              <div style={{ fontSize: '12px', color: 'var(--soft)', marginTop: '2px' }}>Tienes que estar en el lugar · verificamos con tu GPS</div>
             </div>
             <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--soft)', fontSize: '22px', cursor: 'pointer' }}>×</button>
           </div>
@@ -258,15 +343,23 @@ export default function Rating({ onClose, onSubmitted }) {
                 placeholder="Nombre del lugar..." style={{ flex: 1, background: 'var(--surface2)', border: '1px solid var(--border2)', borderRadius: '4px', padding: '12px 16px', fontSize: '14px', color: 'var(--text)', fontFamily: 'var(--font-body)', outline: 'none' }} />
               <button onClick={buscarManual} style={{ background: 'var(--surface2)', border: '1px solid var(--border2)', borderRadius: '4px', padding: '12px 16px', color: 'var(--gold)', cursor: 'pointer', fontSize: '14px' }}>🔍</button>
             </div>
+            {errorVerif && (
+              <div role="alert" style={{ padding: '12px 14px', borderRadius: '8px', background: 'rgba(255,77,46,0.1)', border: '1px solid rgba(255,77,46,0.4)', color: '#ff9a85', fontSize: '13px', lineHeight: 1.45 }}>
+                📍 {errorVerif}
+              </div>
+            )}
             {lugares.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '240px', overflowY: 'auto' }}>
                 {lugares.map(l => (
-                  <div key={l.id} onClick={() => seleccionarLugar(l)}
+                  <div key={l.id} onClick={() => !verificando && seleccionarLugar(l)}
                     style={{ padding: '12px 16px', background: 'var(--surface2)', border: '1px solid var(--border2)', borderRadius: '8px', cursor: 'pointer', transition: 'border-color 0.2s' }}
                     onMouseOver={e => e.currentTarget.style.borderColor = 'var(--gold)'}
                     onMouseOut={e => e.currentTarget.style.borderColor = 'var(--border2)'}>
                     <div style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text)' }}>{l.name}</div>
                     <div style={{ fontSize: '12px', color: 'var(--soft)', marginTop: '2px' }}>{l.address}</div>
+                    {verificando === l.id && (
+                      <div style={{ fontSize: '12px', color: 'var(--gold)', marginTop: '6px' }}>Verificando que estás aquí...</div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -284,7 +377,7 @@ export default function Rating({ onClose, onSubmitted }) {
           <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
               <div style={{ fontFamily: 'var(--font-display)', fontSize: '22px', color: 'var(--gold)', letterSpacing: '0.04em' }}>{placeName}</div>
-              <div style={{ fontSize: '12px', color: 'var(--soft)', marginTop: '2px' }}>📍 {placeZona} · ¿Qué tipo de lugar es?</div>
+              <div style={{ fontSize: '12px', color: 'var(--soft)', marginTop: '2px' }}>✓ Check-in verificado · {placeZona} · ¿Qué tipo de lugar es?</div>
             </div>
             <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--soft)', fontSize: '22px', cursor: 'pointer' }}>×</button>
           </div>
